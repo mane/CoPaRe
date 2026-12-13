@@ -5,262 +5,128 @@ import Security
 
 enum KeychainKeyProviderError: Error {
     case invalidKeyData
+    case missingKey
     case keychainFailure(OSStatus)
     case accessControlCreationFailed
 }
 
-struct KeychainKeyProvider {
-    private nonisolated static let cacheLock = NSLock()
-    private nonisolated(unsafe) static var cachedKeyDataByService: [String: Data] = [:]
+/// Keychain is authoritative. Never cache key bytes or use preferences to decide
+/// whether it is safe to replace a key. Legacy items are only candidates for
+/// authenticated reads of data written by previous versions.
+nonisolated struct KeychainKeyProvider {
+    enum Location: Sendable { case dataProtection, legacy }
 
     private let service: String
     private let requiresUserPresence: Bool
-    private let cacheInMemory: Bool
     private let account = "clipboard-history-encryption-key"
     private let operationPrompt = "Authenticate to access saved CoPaRe snippets"
 
-    nonisolated init(
-        service: String = "io.copare.app",
-        requiresUserPresence: Bool = false,
-        cacheInMemory: Bool = true
-    ) {
+    init(service: String = "io.copare.app", requiresUserPresence: Bool = false) {
         self.service = service
         self.requiresUserPresence = requiresUserPresence
-        self.cacheInMemory = cacheInMemory
     }
 
-    nonisolated func loadOrCreateKey(authenticationContext: LAContext? = nil) throws -> SymmetricKey {
-        Self.cacheLock.lock()
-        defer { Self.cacheLock.unlock() }
-
-        if cacheInMemory, !requiresUserPresence, let cachedData = Self.cachedKeyDataByService[service] {
-            guard cachedData.count == 32 else {
-                Self.cachedKeyDataByService[service] = nil
-                throw KeychainKeyProviderError.invalidKeyData
-            }
-
-            return SymmetricKey(data: cachedData)
-        }
-
-        if migrationCompleted {
-            if let existingData = try readKeyData(
-                useDataProtectionKeychain: true,
-                authenticationContext: authenticationContext
-            ) {
-                guard existingData.count == 32 else {
-                    throw KeychainKeyProviderError.invalidKeyData
-                }
-
-                if cacheInMemory, !requiresUserPresence {
-                    Self.cachedKeyDataByService[service] = existingData
-                }
-                return SymmetricKey(data: existingData)
-            }
-        } else {
-            if let legacyData = try readKeyData(
-                useDataProtectionKeychain: false,
-                authenticationContext: authenticationContext
-            ) {
-                guard legacyData.count == 32 else {
-                    throw KeychainKeyProviderError.invalidKeyData
-                }
-
-                try saveKeyData(
-                    legacyData,
-                    useDataProtectionKeychain: true,
-                    authenticationContext: authenticationContext
-                )
-                markMigrationCompleted()
-                if cacheInMemory, !requiresUserPresence {
-                    Self.cachedKeyDataByService[service] = legacyData
-                }
-                return SymmetricKey(data: legacyData)
-            }
-
-            if let existingData = try readKeyData(
-                useDataProtectionKeychain: true,
-                authenticationContext: authenticationContext
-            ) {
-                guard existingData.count == 32 else {
-                    throw KeychainKeyProviderError.invalidKeyData
-                }
-
-                markMigrationCompleted()
-                if cacheInMemory, !requiresUserPresence {
-                    Self.cachedKeyDataByService[service] = existingData
-                }
-                return SymmetricKey(data: existingData)
+    func loadExistingKey(
+        authenticationContext: LAContext? = nil,
+        validating: ((SymmetricKey) -> Bool)? = nil
+    ) throws -> SymmetricKey {
+        for location in [Location.dataProtection, .legacy] {
+            if let key = try readKey(at: location, authenticationContext: authenticationContext),
+               validating?(key) ?? true {
+                return key
             }
         }
-
-        let newKey = SymmetricKey(size: .bits256)
-        let keyData = newKey.withUnsafeBytes { Data($0) }
-        try saveKeyData(
-            keyData,
-            useDataProtectionKeychain: true,
-            authenticationContext: authenticationContext
-        )
-        markMigrationCompleted()
-        if cacheInMemory, !requiresUserPresence {
-            Self.cachedKeyDataByService[service] = keyData
-        }
-        return newKey
+        throw KeychainKeyProviderError.missingKey
     }
 
-    nonisolated func deleteKey() throws {
-        Self.cacheLock.lock()
-        defer { Self.cacheLock.unlock() }
-
-        // Never retain a key in memory after a deletion attempt. A partial
-        // Keychain failure must not let a later save use a key that was already
-        // removed from the authoritative store.
-        Self.cachedKeyDataByService[service] = nil
-
-        var firstFailure: OSStatus?
-        for useDataProtectionKeychain in [true, false] {
-            do {
-                try deleteKey(useDataProtectionKeychain: useDataProtectionKeychain)
-            } catch KeychainKeyProviderError.keychainFailure(let status) {
-                firstFailure = firstFailure ?? status
-            }
+    /// Only call this for a new vault or session. SecItemAdd is insert-only.
+    /// If another writer won the race, read its key instead of overwriting it.
+    func loadOrCreateKey(authenticationContext: LAContext? = nil) throws -> SymmetricKey {
+        let context = requiresUserPresence ? (authenticationContext ?? makeAuthenticationContext()) : nil
+        if let key = try readKey(at: .dataProtection, authenticationContext: context) {
+            return key
         }
 
-        if let firstFailure {
-            throw KeychainKeyProviderError.keychainFailure(firstFailure)
-        }
-
-        markMigrationCompleted()
-    }
-
-    private nonisolated func deleteKey(useDataProtectionKeychain: Bool) throws {
-        let baseQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecUseDataProtectionKeychain as String: useDataProtectionKeychain,
-        ]
-
-        let directDeleteStatus = SecItemDelete(baseQuery as CFDictionary)
-        if directDeleteStatus == errSecSuccess || directDeleteStatus == errSecItemNotFound {
-            return
-        }
-
-        if requiresUserPresence &&
-            (directDeleteStatus == errSecInteractionNotAllowed || directDeleteStatus == errSecAuthFailed)
-        {
-            var authQuery = baseQuery
-            authQuery[kSecUseAuthenticationContext as String] = authenticationContext()
-
-            let authenticatedDeleteStatus = SecItemDelete(authQuery as CFDictionary)
-            guard authenticatedDeleteStatus == errSecSuccess || authenticatedDeleteStatus == errSecItemNotFound else {
-                throw KeychainKeyProviderError.keychainFailure(authenticatedDeleteStatus)
-            }
-
-            return
-        }
-
-        throw KeychainKeyProviderError.keychainFailure(directDeleteStatus)
-    }
-
-    private nonisolated var migrationCompleted: Bool {
-        UserDefaults.standard.bool(forKey: migrationDefaultsKey)
-    }
-
-    private nonisolated var migrationDefaultsKey: String {
-        "KeychainKeyProvider.DataProtectionMigrated.\(service)"
-    }
-
-    private nonisolated func markMigrationCompleted() {
-        UserDefaults.standard.set(true, forKey: migrationDefaultsKey)
-    }
-
-    private nonisolated func readKeyData(
-        useDataProtectionKeychain: Bool,
-        authenticationContext: LAContext?
-    ) throws -> Data? {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-            kSecUseDataProtectionKeychain as String: useDataProtectionKeychain,
-        ]
-
-        if requiresUserPresence {
-            query[kSecUseAuthenticationContext as String] = resolvedAuthenticationContext(authenticationContext)
-        }
-
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-
-        switch status {
-        case errSecSuccess:
-            return result as? Data
-        case errSecItemNotFound:
-            return nil
-        default:
-            throw KeychainKeyProviderError.keychainFailure(status)
-        }
-    }
-
-    private nonisolated func saveKeyData(
-        _ data: Data,
-        useDataProtectionKeychain: Bool,
-        authenticationContext: LAContext?
-    ) throws {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecValueData as String: data,
-            kSecUseDataProtectionKeychain as String: useDataProtectionKeychain,
-        ]
-
+        let key = SymmetricKey(size: .bits256)
+        var query = baseQuery(at: .dataProtection)
+        query[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
         if requiresUserPresence {
             guard let accessControl = SecAccessControlCreateWithFlags(
-                nil,
-                kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                .userPresence,
-                nil
+                nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .userPresence, nil
             ) else {
                 throw KeychainKeyProviderError.accessControlCreationFailed
             }
-
             query[kSecAttrAccessControl as String] = accessControl
-            query[kSecUseAuthenticationContext as String] = resolvedAuthenticationContext(authenticationContext)
+            query[kSecUseAuthenticationContext as String] = context
         } else {
             query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         }
-
-        var status = SecItemAdd(query as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            var updateQuery: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: service,
-                kSecAttrAccount as String: account,
-                kSecUseDataProtectionKeychain as String: useDataProtectionKeychain,
-            ]
-            if requiresUserPresence {
-                updateQuery[kSecUseAuthenticationContext as String] = resolvedAuthenticationContext(authenticationContext)
-            }
-            let attributes: [String: Any] = [
-                kSecValueData as String: data,
-            ]
-            status = SecItemUpdate(updateQuery as CFDictionary, attributes as CFDictionary)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess || status == errSecDuplicateItem else {
+            throw KeychainKeyProviderError.keychainFailure(status)
         }
+        // Verify custody before allowing any ciphertext to depend on this key.
+        guard let persisted = try readKey(at: .dataProtection, authenticationContext: context) else {
+            throw KeychainKeyProviderError.missingKey
+        }
+        guard status == errSecDuplicateItem || persisted == key else {
+            throw KeychainKeyProviderError.invalidKeyData
+        }
+        return persisted
+    }
 
-        guard status == errSecSuccess else {
-            query[kSecValueData as String] = nil
+    func deleteKey() throws {
+        var firstFailure: OSStatus?
+        for location in [Location.dataProtection, .legacy] {
+            var query = baseQuery(at: location)
+            var status = SecItemDelete(query as CFDictionary)
+            if requiresUserPresence && (status == errSecInteractionNotAllowed || status == errSecAuthFailed) {
+                query[kSecUseAuthenticationContext as String] = makeAuthenticationContext()
+                status = SecItemDelete(query as CFDictionary)
+            }
+            if status != errSecSuccess && status != errSecItemNotFound {
+                firstFailure = firstFailure ?? status
+            }
+        }
+        if let firstFailure {
+            throw KeychainKeyProviderError.keychainFailure(firstFailure)
+        }
+    }
+
+    func readKey(at location: Location, authenticationContext: LAContext?) throws -> SymmetricKey? {
+        var query = baseQuery(at: location)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        if requiresUserPresence {
+            query[kSecUseAuthenticationContext as String] = authenticationContext ?? makeAuthenticationContext()
+        }
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess:
+            guard let bytes = result as? Data, bytes.count == 32 else {
+                throw KeychainKeyProviderError.invalidKeyData
+            }
+            return SymmetricKey(data: bytes)
+        case errSecItemNotFound:
+            return nil
+        default:
+            // Cancellation, permissions and transient failures never become
+            // "missing" and must not trigger a fallback to a weaker keychain.
             throw KeychainKeyProviderError.keychainFailure(status)
         }
     }
 
-    private nonisolated func resolvedAuthenticationContext(_ context: LAContext?) -> LAContext {
-        context ?? authenticationContext()
+    private func baseQuery(at location: Location) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecUseDataProtectionKeychain as String: location == .dataProtection,
+        ]
     }
 
-    private nonisolated func authenticationContext() -> LAContext {
+    private func makeAuthenticationContext() -> LAContext {
         let context = LAContext()
         context.localizedReason = operationPrompt
         return context

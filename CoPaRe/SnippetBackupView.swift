@@ -15,6 +15,8 @@ struct SnippetBackupView: View {
     let onComplete: (String) -> Void
     @State private var password = ""
     @State private var confirmation = ""
+    @State private var generatedPassword = false
+    @State private var revealGeneratedPassword = false
     @State private var errorMessage: String?
     @State private var isWorking = false
     @State private var operation: Task<Void, Never>?
@@ -24,7 +26,8 @@ struct SnippetBackupView: View {
         !isWorking && !manager.isLocked && !manager.isVaultTransitioning
             && !password.isEmpty
             && password.utf8.count <= EncryptedSnippetBackup.maximumPasswordBytes
-            && (!isExport || (password.count >= EncryptedSnippetBackup.minimumPasswordCharacters && password == confirmation))
+            && (!isExport || (password.count >= EncryptedSnippetBackup.minimumPasswordCharacters
+                && confirmation.utf8.count <= EncryptedSnippetBackup.maximumPasswordBytes && password == confirmation))
     }
 
     var body: some View {
@@ -32,20 +35,47 @@ struct SnippetBackupView: View {
             Text(isExport ? "Create Encrypted Backup" : "Restore Encrypted Backup")
                 .font(.title2.bold())
             Text(isExport
-                 ? "Back up your loaded snippets with a password you can use on any Mac. The password is not saved and cannot be recovered."
-                 : "Choose a CoPaRe encrypted backup and enter its password. Snippets are merged with your loaded collection; existing duplicates are skipped.")
+                 ? "Use CoPaRe 1.6 or later to restore this backup. Keep the password in a safe place. CoPaRe cannot recover it."
+                 : "Enter the password for a CoPaRe backup, including backups from 1.5. Existing snippets are kept and duplicates are skipped.")
                 .foregroundStyle(.secondary)
 
-            SecureField("Backup password", text: $password)
-                .textContentType(isExport ? .newPassword : .password)
-                .disabled(isWorking)
+            if generatedPassword {
+                HStack {
+                    if revealGeneratedPassword {
+                        Text(verbatim: password)
+                            .font(.system(.body, design: .monospaced))
+                            .privacySensitive()
+                    } else {
+                        Text("Generated password hidden")
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(revealGeneratedPassword ? "Hide" : "Show") {
+                        revealGeneratedPassword.toggle()
+                    }
+                }
+                Text("Record this password securely, then retype it below including the hyphens.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button("Use my own password") { clearPassword() }
+            } else {
+                SecureField("Backup password", text: $password)
+                    .textContentType(isExport ? .newPassword : .password)
+                    .disabled(isWorking)
+                if isExport && password.isEmpty {
+                    Button("Generate and Show Password") { generatePassword() }
+                        .disabled(isWorking)
+                }
+            }
             if isExport {
                 SecureField("Repeat password", text: $confirmation)
                     .textContentType(.newPassword)
                     .disabled(isWorking)
-                Text("Use at least 12 characters. A long, unique passphrase is recommended.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if !generatedPassword {
+                    Text("Use at least 12 characters. A long, unique passphrase is recommended.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 if !confirmation.isEmpty, confirmation != password {
                     Text("The passwords do not match.")
                         .font(.footnote)
@@ -83,15 +113,37 @@ struct SnippetBackupView: View {
         .onChange(of: manager.isVaultTransitioning) { _, transitioning in
             if transitioning { cancelAndDismiss() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            revealGeneratedPassword = false
+        }
         .onDisappear {
             operation?.cancel()
-            password = ""
-            confirmation = ""
+            clearPassword()
         }
+    }
+
+    private func generatePassword() {
+        do {
+            password = try EncryptedSnippetBackup.generatePassword()
+            confirmation = ""
+            generatedPassword = true
+            revealGeneratedPassword = true
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func clearPassword() {
+        revealGeneratedPassword = false
+        generatedPassword = false
+        password = ""
+        confirmation = ""
     }
 
     private func chooseFileAndTransfer() {
         guard canContinue else { return }
+        revealGeneratedPassword = false
         let url: URL
         if isExport {
             let panel = NSSavePanel()
@@ -109,9 +161,9 @@ struct SnippetBackupView: View {
             url = selectedURL
         }
 
+        guard canContinue else { return }
         let transferPassword = password
-        password = ""
-        confirmation = ""
+        clearPassword()
         errorMessage = nil
         isWorking = true
         operation = Task { @MainActor in
@@ -120,7 +172,7 @@ struct SnippetBackupView: View {
                 let message: String
                 if isExport {
                     try await manager.exportEncryptedSnippets(to: url, password: transferPassword)
-                    message = "Encrypted backup saved. Keep its password in a safe place."
+                    message = "Encrypted backup saved and verified. Keep its password in a safe place."
                 } else {
                     let count = try await manager.importEncryptedSnippets(from: url, password: transferPassword)
                     message = count == 0 ? "No new snippets to restore." : "Restored \(count) snippet\(count == 1 ? "" : "s") from the encrypted backup."
@@ -138,8 +190,7 @@ struct SnippetBackupView: View {
 
     private func cancelAndDismiss() {
         operation?.cancel()
-        password = ""
-        confirmation = ""
+        clearPassword()
         dismiss()
     }
 }

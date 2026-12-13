@@ -517,7 +517,7 @@ kbd {
 
 .feature-detail {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
   color: #345d7b;
   font-weight: 500;
   margin-top: auto;
@@ -527,7 +527,7 @@ kbd {
   border-top: 1px solid var(--line);
   padding-top: 24px;
   margin: 8px 0 0;
-  font-size: 11px;
+  font-size: 14px;
   color: var(--muted);
   max-width: 100%;
   line-height: 1.7;
@@ -688,11 +688,6 @@ details p {
   margin: 0 auto 24px;
 }
 
-.download-heading .eyebrow {
-  font-size: 10px;
-  margin-bottom: 12px;
-}
-
 .download-heading p:last-child {
   font-size: 17px;
   color: var(--muted);
@@ -756,6 +751,14 @@ details p {
   font-size: 11px;
   color: var(--muted);
   margin: 26px 0 0;
+}
+
+.upgrade-note {
+  margin: 28px auto 0;
+  max-width: 640px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
 }
 
 .site-footer {
@@ -834,11 +837,11 @@ details p {
   margin-top: 7px;
 }
 
-.content-section ul {
+.content-section ul,.content-section ol {
   padding-left: 24px;
 }
 
-.callout {
+.callout,.content-section .callout {
   background: #ecf5f1;
   border-left: 3px solid #39765b;
   border-radius: 0 10px 10px 0;
@@ -1183,7 +1186,7 @@ details p {
     grid-column: 2;
   }
   .feature-detail {
-    font-size: 10px;
+    font-size: 12px;
     grid-column: 2;
   }
   .release-footnote {
@@ -1233,9 +1236,6 @@ details p {
     height: 60px;
     border-radius: 14px;
     margin-bottom: 22px;
-  }
-  .download-heading .eyebrow {
-    font-size: 9px;
   }
   .download-heading h2 {
     font-size: 36px;

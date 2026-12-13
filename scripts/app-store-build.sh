@@ -147,14 +147,15 @@ current_version() {
 patch_project_for_app_store() {
   local pbxproj="$1"
 
+  # Strip only Sparkle objects, preserving other products and package pins.
   perl -0pi -e '
-    s/\n\t\tA11A00012F60000000D25DBC \/\* Sparkle in Frameworks \*\/ = \{[^\n]*\n//g;
-    s/\n\t\t\t\tA11A00012F60000000D25DBC \/\* Sparkle in Frameworks \*\/,\n//g;
-    s/\n\t\t\t\tA11A00032F60000000D25DBC \/\* Sparkle \*\/,\n//g;
-    s/\n\t\t\t\tA11A00022F60000000D25DBC \/\* XCRemoteSwiftPackageReference "Sparkle" \*\/,\n//g;
-    s/\n\/\* Begin XCRemoteSwiftPackageReference section \*\/\n\t\tA11A00022F60000000D25DBC \/\* XCRemoteSwiftPackageReference "Sparkle" \*\/ = \{.*?\n\t\t\};\n\/\* End XCRemoteSwiftPackageReference section \*\/\n//s;
-    s/\n\/\* Begin XCSwiftPackageProductDependency section \*\/\n\t\tA11A00032F60000000D25DBC \/\* Sparkle \*\/ = \{.*?\n\t\t\};\n\/\* End XCSwiftPackageProductDependency section \*\/\n//s;
+    s/^\t\tA11A000[23]2F60000000D25DBC [^\n]+ = \{\n.*?^\t\t\};\n//gms;
+    s/^\t+A11A000[123]2F60000000D25DBC [^\n]*\n//gm;
   ' "${pbxproj}"
+  if grep -q Sparkle "${pbxproj}"; then
+    echo "Error: Sparkle is still in the App Store package graph." >&2
+    exit 1
+  fi
 }
 
 require_no_sparkle_info_keys() {
@@ -236,6 +237,10 @@ require_app_store_entitlements_plist() {
     fi
   fi
 
+  if plutil -convert xml1 -o - "${entitlements_path}" 2>/dev/null | grep -Eq '<key>com[.]apple[.]security[.]network[.](client|server)</key>'; then
+    echo "Error: ${description} includes unnecessary network access." >&2
+    return 1
+  fi
   if plutil -convert xml1 -o - "${entitlements_path}" 2>/dev/null | grep -Fq "temporary-exception.mach-lookup"; then
     echo "Error: ${description} still contains Sparkle mach-lookup temporary exceptions." >&2
     return 1
@@ -287,6 +292,10 @@ require_privacy_manifest() {
   fi
 
   plutil -lint "${manifest_path}" >/dev/null
+  if [[ ! -s "${app_path}/Contents/Resources/Sodium-Licenses.txt" ]]; then
+    echo "Error: missing bundled Sodium license notices." >&2
+    exit 1
+  fi
 }
 
 warn_if_signing_assets_are_missing() {
@@ -306,7 +315,10 @@ fi
 mkdir -p "${BUILD_DIR}" "${ARCHIVE_DIR}" "${EXPORT_DIR}"
 
 if [[ "${CLEAN}" == "1" ]]; then
-  rm -rf "${WORK_DIR}" "${EXPORT_DIR}"
+  rm -rf "${WORK_DIR}"
+  if [[ "${UNSIGNED_CHECK}" != "1" && "${SKIP_EXPORT}" != "1" ]]; then
+    rm -rf "${EXPORT_DIR}"
+  fi
 fi
 
 mkdir -p "${WORK_DIR}" "${EXPORT_DIR}"

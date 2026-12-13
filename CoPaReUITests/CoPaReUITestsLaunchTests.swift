@@ -24,10 +24,8 @@ final class CoPaReUITestsLaunchTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.windows["CoPaRe"].waitForExistence(timeout: 5))
 
-        // Insert steps here to perform after app launch but before taking a screenshot,
-        // such as logging into a test account or navigating somewhere in the app
-
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        // On macOS an application screenshot may include the whole desktop.
+        let attachment = XCTAttachment(screenshot: app.windows["CoPaRe"].screenshot())
         attachment.name = "Launch Screen"
         attachment.lifetime = .keepAlways
         add(attachment)

@@ -69,13 +69,45 @@ struct SnippetCheckpointStoreTests {
         #expect(store.exists)
     }
 
+    @Test func legacyCheckpointRemainsReadableAndIsReplacedBySeparatedKeys() throws {
+        let store = try makeStore()
+        defer { try? FileManager.default.removeItem(at: store.fileURL.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: store.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let root = SymmetricKey(size: .bits256)
+        let original = SnippetCheckpointStore.Checkpoint(records: [record()], deletedIDs: [UUID()])
+        let oldBox = try AES.GCM.seal(
+            JSONEncoder().encode(original), using: root,
+            authenticating: Data("CoPaRe pending user snippets\n1".utf8)
+        )
+        let legacy = try JSONSerialization.data(withJSONObject: [
+            "version": 1, "sealed": try #require(oldBox.combined).base64EncodedString()
+        ])
+        try legacy.write(to: store.fileURL)
+        #expect(try store.load(using: root) == original)
+        #expect(try Data(contentsOf: store.fileURL) == legacy)
+        try store.save(records: original.records, deletedIDs: original.deletedIDs, using: root)
+        #expect(try store.load(using: root) == original)
+        let data = try Data(contentsOf: store.fileURL)
+        let envelope = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(envelope["version"] as? Int == 2)
+        let encoded = try #require(envelope["sealed"] as? String)
+        let box = try AES.GCM.SealedBox(combined: #require(Data(base64Encoded: encoded)))
+        let snapshotKey = LockKeyDerivation.snapshotKey(from: root, nonce: box.nonce)
+        #expect(throws: (any Error).self) {
+            try AES.GCM.open(box, using: snapshotKey, authenticating: LockKeyDerivation.checkpointMetadata)
+        }
+        let checkpointKey = LockKeyDerivation.checkpointKey(from: root, nonce: box.nonce)
+        #expect(checkpointKey != LockKeyDerivation.vaultKey(from: root, nonce: box.nonce))
+        #expect(checkpointKey != LockKeyDerivation.checkpointKey(from: root, nonce: AES.GCM.Nonce()))
+    }
+
     @Test func futureMalformedAndOversizedFilesRemainAvailableForRecovery() throws {
         let store = try makeStore()
         defer { try? FileManager.default.removeItem(at: store.fileURL.deletingLastPathComponent()) }
         try FileManager.default.createDirectory(at: store.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let key = SymmetricKey(size: .bits256)
-        try Data(#"{"version":2}"#.utf8).write(to: store.fileURL)
-        #expect(throws: SnippetCheckpointError.unsupportedVersion(2)) { try store.load(using: key) }
+        try Data(#"{"version":3}"#.utf8).write(to: store.fileURL)
+        #expect(throws: SnippetCheckpointError.unsupportedVersion(3)) { try store.load(using: key) }
         try Data("not JSON".utf8).write(to: store.fileURL)
         #expect(throws: SnippetCheckpointError.invalidCheckpoint) { try store.load(using: key) }
         let handle = try FileHandle(forWritingTo: store.fileURL)

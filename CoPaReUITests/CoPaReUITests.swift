@@ -88,6 +88,36 @@ final class CoPaReUITests: XCTestCase {
     }
 
     @MainActor
+    func testWebSearchShowsExactQueryAndCanBeCancelled() {
+        let app = launchIsolatedApplication()
+        createSnippet(in: app, title: "Test topic", body: "A private example query", tags: "")
+        let actions = app.descendants(matching: .any)["clipboardItemActions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        actions.click()
+        let search = actions.menuItems["Search Web…"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.click()
+        let confirm = app.buttons["Search Google"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["A private example query"].exists)
+        app.buttons["Cancel"].click()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["A private example query"].exists)
+    }
+
+    @MainActor
+    func testWebSearchUnavailableForSensitiveSnippetWithTitle() {
+        let app = launchIsolatedApplication()
+        createSnippet(in: app, title: "A title", body: "password=synthetic", tags: "")
+        let actions = app.descendants(matching: .any)["clipboardItemActions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        actions.click()
+        XCTAssertTrue(app.menuItems["Edit Snippet…"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.menuItems["Search Web…"].exists)
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    @MainActor
     func testQuickCopySupportsSearchArrowSelectionReturnAndEscape() throws {
         let app = launchIsolatedApplication()
         createSnippet(in: app, title: "Alpha picker test", body: "First test content", tags: "")

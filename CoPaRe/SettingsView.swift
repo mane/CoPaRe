@@ -7,6 +7,13 @@ struct SettingsView: View {
     @EnvironmentObject private var manager: ClipboardManager
     @EnvironmentObject private var updates: AppUpdateChecker
     @State private var isShowingSecureWipeConfirmation = false
+    @State private var confirmDisablePersistence = false
+    @State private var confirmPlaintextExport = false
+
+    private var securityControlsDisabled: Bool {
+        manager.isLocked || manager.isVaultTransitioning || manager.isAuthorizing
+    }
+
     @State private var snippetTransferMessage: String?
     @State private var snippetTransferFailed = false
     @State private var isTransferringSnippets = false
@@ -21,12 +28,23 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                if manager.isLocked {
+                    HStack {
+                        Text("Unlock CoPaRe to change privacy settings or manage snippets.")
+                        Spacer()
+                        Button("Unlock") { Task { await manager.unlock() } }
+                            .disabled(manager.isUnlocking || manager.isAuthorizing)
+                    }
+                }
+                if let failure = manager.lockFailureMessage {
+                    Text(failure).foregroundStyle(.red).font(.callout)
+                }
                 sectionCard(title: "Security") {
                     Picker(
                         "Preset",
                         selection: Binding(
                             get: { settings.securityPreset },
-                            set: { settings.applySecurityPreset($0) }
+                            set: { preset in Task { await manager.selectPreset(preset) } }
                         )
                     ) {
                         ForEach(SecurityPreset.allCases) { preset in
@@ -40,9 +58,18 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
 
                     Toggle("Filter potentially sensitive content", isOn: $settings.filterSensitiveContent)
-                    Toggle("Persist saved snippets on disk", isOn: $settings.persistHistory)
+                    Toggle("Persist saved snippets on disk", isOn: Binding(
+                        get: { settings.persistHistory },
+                        set: { enabled in
+                            if enabled { settings.persistHistory = true }
+                            else { confirmDisablePersistence = true }
+                        }
+                    ))
                     Toggle("One-time copy for unpinned history items", isOn: $settings.oneTimeCopyEnabled)
-                    Toggle("Require unlock to view history", isOn: $settings.lockProtectionEnabled)
+                    Toggle("Require unlock to view history", isOn: Binding(
+                        get: { settings.lockProtectionEnabled },
+                        set: { enabled in Task { await manager.setLockProtection(enabled) } }
+                    ))
                         .disabled(manager.isLocked)
                     Toggle("Lock when leaving CoPaRe or the Mac sleeps", isOn: $settings.lockOnSystemEvents)
                         .disabled(!settings.lockProtectionEnabled || manager.isLocked)
@@ -68,7 +95,7 @@ struct SettingsView: View {
                     Toggle("Enable global shortcut (\(GlobalHotKeyService.shortcutDisplayName))", isOn: $settings.globalShortcutEnabled)
                     Toggle("Launch at login", isOn: $settings.launchAtLogin)
 
-                    Text("Clipboard captures are always session-only and are deleted when CoPaRe quits. Locking CoPaRe now removes the live history from the normal in-memory view path and pauses capture until you unlock again. This toggle controls whether manually saved snippets are stored in an encrypted vault and can be loaded on demand after restart. If app lock is enabled, macOS may require system authentication when saving or loading that vault.")
+                    Text("Captured history disappears when you quit. Locking hides it and pauses capture. With persistence enabled, only saved snippets and their pending changes are encrypted on disk. Load saved snippets on demand after restarting.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
@@ -78,6 +105,7 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .disabled(securityControlsDisabled)
 
                 sectionCard(title: "Capture") {
                     Toggle("Capture images", isOn: $settings.captureImages)
@@ -94,6 +122,7 @@ struct SettingsView: View {
 
                     Slider(value: $settings.pollInterval, in: 0.25...2.0, step: 0.05)
                 }
+                .disabled(securityControlsDisabled)
 
                 sectionCard(title: "Retention") {
                     Picker("Entry time-to-live", selection: $settings.itemTTL) {
@@ -120,6 +149,7 @@ struct SettingsView: View {
                         Text("Per-app unpinned limit: \(settings.perAppHistoryLimit)")
                     }
                 }
+                .disabled(securityControlsDisabled)
 
                 sectionCard(title: "Snippets") {
                     HStack(spacing: 10) {
@@ -135,7 +165,7 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.bordered)
 
-                    Text("Password-protected backups can be restored on any Mac. Only loaded snippets are backed up. Keep the password: CoPaRe cannot recover it.")
+                    Text("Only loaded snippets are backed up. CoPaRe 1.6 opens both new and older backups. Use 1.6 or later on the destination Mac and keep your password safe.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
@@ -149,7 +179,7 @@ struct SettingsView: View {
                         .disabled(manager.isLocked || manager.isVaultTransitioning || isTransferringSnippets)
 
                         Button("Export Loaded JSON") {
-                            exportSnippets()
+                            confirmPlaintextExport = true
                         }
                         .buttonStyle(.bordered)
                         .disabled(manager.isLocked || manager.isVaultTransitioning || isTransferringSnippets || !manager.items.contains(where: \.isSnippet))
@@ -186,6 +216,7 @@ struct SettingsView: View {
                             .foregroundStyle(snippetTransferFailed ? .red : .secondary)
                     }
                 }
+                .disabled(securityControlsDisabled)
 
                 sectionCard(title: "Per-App Exclusions") {
                     Text("Bundle identifiers listed here are ignored during clipboard capture. One per line.")
@@ -208,6 +239,7 @@ struct SettingsView: View {
                         .disabled(excludedAppsDraft == settings.excludedAppsRawText)
                     }
                 }
+                .disabled(securityControlsDisabled)
 
                 sectionCard(title: "Per-App Rules") {
                     Text("One rule per line. Examples: `com.example.app ignore`, `com.example.editor text-only`, `com.example.chat ttl:15m`.")
@@ -230,6 +262,7 @@ struct SettingsView: View {
                         .disabled(appCaptureRulesDraft == settings.appCaptureRulesRawText)
                     }
                 }
+                .disabled(securityControlsDisabled)
 
                 sectionCard(title: "Security Events") {
                     counterRow(title: "Sensitive content blocked", value: manager.securityCounters.sensitiveContentBlocked)
@@ -278,6 +311,7 @@ struct SettingsView: View {
                         isShowingSecureWipeConfirmation = true
                     }
                     .buttonStyle(.bordered)
+                    .disabled(manager.isVaultTransitioning || manager.isAuthorizing || manager.isUnlocking)
 
                     if let secureWipeMessage = manager.secureWipeMessage {
                         Text(secureWipeMessage)
@@ -294,7 +328,16 @@ struct SettingsView: View {
             excludedAppsDraft = settings.excludedAppsRawText
             appCaptureRulesDraft = settings.appCaptureRulesRawText
         }
+        .onChange(of: manager.isLocked) { _, locked in
+            guard locked else { return }
+            confirmDisablePersistence = false
+            confirmPlaintextExport = false
+            snippetBackupAction = nil
+            excludedAppsDraft = settings.excludedAppsRawText
+            appCaptureRulesDraft = settings.appCaptureRulesRawText
+        }
         .onDisappear {
+            guard !securityControlsDisabled else { return }
             commitExcludedAppsDraft()
             commitAppCaptureRulesDraft()
         }
@@ -304,13 +347,27 @@ struct SettingsView: View {
                 snippetTransferMessage = message
             }
         }
+        .alert("Delete saved snippets from this Mac?", isPresented: $confirmDisablePersistence) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete and Turn Off", role: .destructive) {
+                Task { await manager.disablePersistence() }
+            }
+        } message: {
+            Text("This deletes the encrypted vault, including unloaded snippets, and its recovery file. Loaded snippets stay in memory until you quit. Make an encrypted backup first if you need to keep them.")
+        }
+        .alert("Export readable JSON?", isPresented: $confirmPlaintextExport) {
+            Button("Cancel", role: .cancel) {}
+            Button("Export JSON…") { exportSnippets() }
+        } message: {
+            Text("Anyone who can open the file can read all loaded snippet titles, text and tags. Use an encrypted backup for private data.")
+        }
         .alert("Secure wipe entire history?", isPresented: $isShowingSecureWipeConfirmation) {
             Button("Cancel", role: .cancel) {}
             Button("Secure Wipe", role: .destructive) {
-                manager.secureWipeEntireHistory()
+                Task { await manager.secureWipeEntireHistory() }
             }
         } message: {
-            Text("This removes clipboard history and deletes snippet-vault keys (crypto-shredding). If app lock is enabled, macOS may request system authentication to remove protected keys.")
+            Text("This permanently deletes history, all saved snippets, recovery data and vault keys. When unlock protection is enabled, macOS requires authentication before deletion.")
         }
     }
 
@@ -374,9 +431,11 @@ struct SettingsView: View {
         Task { @MainActor in
             defer { isTransferringSnippets = false }
             do {
-                try manager.exportSnippets(to: url)
+                try await manager.exportSnippets(to: url)
                 snippetTransferFailed = false
                 snippetTransferMessage = "Loaded snippets exported."
+            } catch is CancellationError {
+                return
             } catch {
                 snippetTransferFailed = true
                 snippetTransferMessage = error.localizedDescription

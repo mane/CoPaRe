@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 
 The format is inspired by Keep a Changelog and this project follows Semantic Versioning.
 
+## [1.6.0] - 2026-12-13
+
+### Security
+
+- CoPaRe locks and stops recording even if pending edits cannot be written. If you see a recovery warning, unlock and save before quitting.
+- Strict keeps copies made by CoPaRe on this Mac, skips copies with uncertain origins and turns off web search. Other presets show you the exact Google query before opening your browser.
+- A sensitive representation can block an entire copy. An interrupted or failed privacy scan discards the pending capture.
+- Encrypted backups support locally generated passwords and automatic verification. You can still restore backups created with CoPaRe 1.5.
+- Turning off persistence and exporting readable JSON now require confirmation. When unlock protection is enabled, macOS authenticates these actions and a full wipe.
+- Vault and recovery migration verifies older data before replacement. New files use authenticated metadata and independent HKDF-derived keys.
+- GitHub builds use Sparkle 2.11.0. The signed feed must identify CoPaRe and only ZIP updates are accepted. Release packaging verifies the signatures and app metadata before replacing the feed.
+- Both targets share the backup and privacy code. The App Store target excludes Sparkle and its network permissions.
+
 ## [1.5.1] - 2026-10-27
 
 ### Fixed

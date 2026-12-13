@@ -59,7 +59,7 @@ struct MenuBarContentView: View {
         .disabled(manager.isLocked || manager.isVaultTransitioning)
 
         Button("Clear unpinned history", role: .destructive) {
-            manager.clearHistory(keepPinned: true)
+            manager.clearUnpinnedHistory()
         }
         .disabled(manager.isLocked || manager.isVaultTransitioning)
 
@@ -85,8 +85,11 @@ struct MenuBarContentView: View {
                             manager.copyAsMarkdown(item)
                         }
 
-                        Button("Search Web") {
-                            manager.searchWeb(for: item)
+                        if manager.canSearchWeb(item) {
+                            Button("Search Web…") {
+                                windowCoordinator.openMainWindow(focusSearch: false)
+                                manager.requestWebSearch(for: item)
+                            }
                         }
                     }
 

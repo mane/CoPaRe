@@ -110,7 +110,7 @@ enum SecurityPreset: String, CaseIterable, Identifiable {
         case .balanced:
             return "Keeps full clipboard features with sensitive-content filtering enabled."
         case .strict:
-            return "Minimizes retention and capture surface for high-security environments."
+            return "Keeps CoPaRe copies on this Mac, disables web search and skips copies with uncertain origins."
         }
     }
 }
@@ -165,139 +165,159 @@ final class SettingsStore: ObservableObject {
     ].joined(separator: "\n")
 
     var onChange: (() -> Void)?
+    // Protect the model too. SwiftUI bindings and drafts can outlive a lock.
+    var canEditSecurity: (() -> Bool)?
+    var canReduceProtection: (() -> Bool)?
+    private var allowsEditing: Bool { canEditSecurity?() ?? true }
+    private var allowsReduction: Bool { canReduceProtection?() ?? true }
 
-    @Published var historyLimit: Int {
-        didSet {
-            let normalized = historyLimit.clamped(to: 20...1_000)
-            if normalized != historyLimit {
-                historyLimit = normalized
-                return
-            }
-            persist(normalized, key: Keys.historyLimit, oldValue: oldValue)
+    // Check access before publishing a value. Reverting a rejected edit from
+    // didSet would publish it briefly and could retrigger the same observer.
+    private func setSecurityValue<Value: Equatable>(
+        _ path: ReferenceWritableKeyPath<SettingsStore, Value>,
+        _ value: Value, key: String, requiresAuthorization: Bool = false,
+        encode: (Value) -> Any = { $0 }
+    ) {
+        guard allowsEditing, !requiresAuthorization || allowsReduction,
+              self[keyPath: path] != value else { return }
+        self[keyPath: path] = value
+        defaults.set(encode(value), forKey: key)
+        if !isApplyingPreset { onChange?() }
+    }
+
+    @Published private var storedHistoryLimit: Int
+    var historyLimit: Int {
+        get { storedHistoryLimit }
+        set {
+            setSecurityValue(\.storedHistoryLimit, newValue.clamped(to: 20...1_000), key: Keys.historyLimit)
         }
     }
 
-    @Published var pollInterval: Double {
-        didSet {
-            let normalized = pollInterval.isFinite
-                ? pollInterval.clamped(to: 0.25...2.0)
-                : 0.65
-            if !pollInterval.isFinite || normalized != pollInterval {
-                pollInterval = normalized
-                return
-            }
-            persist(normalized, key: Keys.pollInterval, oldValue: oldValue)
+    @Published private var storedPollInterval: Double
+    var pollInterval: Double {
+        get { storedPollInterval }
+        set {
+            setSecurityValue(\.storedPollInterval, newValue.isFinite ? newValue.clamped(to: 0.25...2.0) : 0.65, key: Keys.pollInterval)
         }
     }
 
-    @Published var persistHistory: Bool {
-        didSet {
-            persist(persistHistory, key: Keys.persistHistory, oldValue: oldValue)
+    @Published private var storedPersistHistory: Bool
+    var persistHistory: Bool {
+        get { storedPersistHistory }
+        set {
+            setSecurityValue(\.storedPersistHistory, newValue, key: Keys.persistHistory, requiresAuthorization: !newValue)
         }
     }
 
-    @Published var captureImages: Bool {
-        didSet {
-            persist(captureImages, key: Keys.captureImages, oldValue: oldValue)
+    @Published private var storedCaptureImages: Bool
+    var captureImages: Bool {
+        get { storedCaptureImages }
+        set {
+            setSecurityValue(\.storedCaptureImages, newValue, key: Keys.captureImages)
         }
     }
 
-    @Published var captureFiles: Bool {
-        didSet {
-            persist(captureFiles, key: Keys.captureFiles, oldValue: oldValue)
+    @Published private var storedCaptureFiles: Bool
+    var captureFiles: Bool {
+        get { storedCaptureFiles }
+        set {
+            setSecurityValue(\.storedCaptureFiles, newValue, key: Keys.captureFiles)
         }
     }
 
-    @Published var filterSensitiveContent: Bool {
-        didSet {
-            persist(filterSensitiveContent, key: Keys.filterSensitiveContent, oldValue: oldValue)
+    @Published private var storedFilterSensitiveContent: Bool
+    var filterSensitiveContent: Bool {
+        get { storedFilterSensitiveContent }
+        set {
+            setSecurityValue(\.storedFilterSensitiveContent, newValue, key: Keys.filterSensitiveContent)
         }
     }
 
-    @Published var excludedAppsRawText: String {
-        didSet {
-            let normalized = Self.normalizeExcludedAppsText(excludedAppsRawText)
-            if normalized != excludedAppsRawText {
-                excludedAppsRawText = normalized
-                return
-            }
-            persist(normalized, key: Keys.excludedAppsRawText, oldValue: oldValue)
+    @Published private var storedExcludedAppsRawText: String
+    var excludedAppsRawText: String {
+        get { storedExcludedAppsRawText }
+        set {
+            setSecurityValue(\.storedExcludedAppsRawText, Self.normalizeExcludedAppsText(newValue), key: Keys.excludedAppsRawText)
         }
     }
 
-    @Published var appCaptureRulesRawText: String {
-        didSet {
-            let normalized = Self.normalizeRulesText(appCaptureRulesRawText)
-            if normalized != appCaptureRulesRawText {
-                appCaptureRulesRawText = normalized
-                return
-            }
-            persist(normalized, key: Keys.appCaptureRulesRawText, oldValue: oldValue)
+    @Published private var storedAppCaptureRulesRawText: String
+    var appCaptureRulesRawText: String {
+        get { storedAppCaptureRulesRawText }
+        set {
+            setSecurityValue(\.storedAppCaptureRulesRawText, Self.normalizeRulesText(newValue), key: Keys.appCaptureRulesRawText)
         }
     }
 
-    @Published var itemTTL: ClipboardItemTTL {
-        didSet {
-            guard itemTTL != oldValue else {
-                return
-            }
-            defaults.set(itemTTL.rawValue, forKey: Keys.itemTTL)
-            if !isApplyingPreset {
-                onChange?()
-            }
+    @Published private var storedItemTTL: ClipboardItemTTL
+    var itemTTL: ClipboardItemTTL {
+        get { storedItemTTL }
+        set {
+            setSecurityValue(\.storedItemTTL, newValue, key: Keys.itemTTL, encode: { $0.rawValue })
         }
     }
 
-    @Published var maskedContentTTL: ClipboardItemTTL {
-        didSet {
-            guard maskedContentTTL != oldValue else {
-                return
-            }
-            defaults.set(maskedContentTTL.rawValue, forKey: Keys.maskedContentTTL)
-            if !isApplyingPreset {
-                onChange?()
-            }
+    @Published private var storedMaskedContentTTL: ClipboardItemTTL
+    var maskedContentTTL: ClipboardItemTTL {
+        get { storedMaskedContentTTL }
+        set {
+            setSecurityValue(\.storedMaskedContentTTL, newValue, key: Keys.maskedContentTTL, encode: { $0.rawValue })
         }
     }
 
-    @Published var perAppHistoryLimit: Int {
-        didSet {
-            let normalized = perAppHistoryLimit.clamped(to: 5...500)
-            if normalized != perAppHistoryLimit {
-                perAppHistoryLimit = normalized
-                return
-            }
-            persist(normalized, key: Keys.perAppHistoryLimit, oldValue: oldValue)
+    @Published private var storedPerAppHistoryLimit: Int
+    var perAppHistoryLimit: Int {
+        get { storedPerAppHistoryLimit }
+        set {
+            setSecurityValue(\.storedPerAppHistoryLimit, newValue.clamped(to: 5...500), key: Keys.perAppHistoryLimit)
         }
     }
 
-    @Published var oneTimeCopyEnabled: Bool {
-        didSet {
-            persist(oneTimeCopyEnabled, key: Keys.oneTimeCopyEnabled, oldValue: oldValue)
+    @Published private var storedOneTimeCopyEnabled: Bool
+    var oneTimeCopyEnabled: Bool {
+        get { storedOneTimeCopyEnabled }
+        set {
+            setSecurityValue(\.storedOneTimeCopyEnabled, newValue, key: Keys.oneTimeCopyEnabled)
         }
     }
 
-    @Published var lockProtectionEnabled: Bool {
-        didSet {
-            persist(lockProtectionEnabled, key: Keys.lockProtectionEnabled, oldValue: oldValue)
+    @Published private var storedLockProtectionEnabled: Bool
+    var lockProtectionEnabled: Bool {
+        get { storedLockProtectionEnabled }
+        set {
+            setSecurityValue(\.storedLockProtectionEnabled, newValue, key: Keys.lockProtectionEnabled, requiresAuthorization: !newValue)
         }
     }
 
-    @Published var lockOnSystemEvents: Bool {
-        didSet { persist(lockOnSystemEvents, key: Keys.lockOnSystemEvents, oldValue: oldValue) }
+    @Published private var storedLockOnSystemEvents: Bool
+    var lockOnSystemEvents: Bool {
+        get { storedLockOnSystemEvents }
+        set {
+            setSecurityValue(\.storedLockOnSystemEvents, newValue, key: Keys.lockOnSystemEvents)
+        }
     }
 
-    @Published var autoLockInterval: AutoLockInterval {
-        didSet { persist(autoLockInterval.rawValue, key: Keys.autoLockInterval, oldValue: oldValue.rawValue) }
+    @Published private var storedAutoLockInterval: AutoLockInterval
+    var autoLockInterval: AutoLockInterval {
+        get { storedAutoLockInterval }
+        set {
+            setSecurityValue(\.storedAutoLockInterval, newValue, key: Keys.autoLockInterval, encode: { $0.rawValue })
+        }
     }
 
-    @Published var clipboardClearInterval: ClipboardClearInterval {
-        didSet { persist(clipboardClearInterval.rawValue, key: Keys.clipboardClearInterval, oldValue: oldValue.rawValue) }
+    @Published private var storedClipboardClearInterval: ClipboardClearInterval
+    var clipboardClearInterval: ClipboardClearInterval {
+        get { storedClipboardClearInterval }
+        set {
+            setSecurityValue(\.storedClipboardClearInterval, newValue, key: Keys.clipboardClearInterval, encode: { $0.rawValue })
+        }
     }
 
-    @Published var imageOCRIndexingEnabled: Bool {
-        didSet {
-            persist(imageOCRIndexingEnabled, key: Keys.imageOCRIndexingEnabled, oldValue: oldValue)
+    @Published private var storedImageOCRIndexingEnabled: Bool
+    var imageOCRIndexingEnabled: Bool {
+        get { storedImageOCRIndexingEnabled }
+        set {
+            setSecurityValue(\.storedImageOCRIndexingEnabled, newValue, key: Keys.imageOCRIndexingEnabled)
         }
     }
 
@@ -307,16 +327,11 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    @Published var securityPreset: SecurityPreset {
-        didSet {
-            guard securityPreset != oldValue else {
-                return
-            }
-
-            defaults.set(securityPreset.rawValue, forKey: Keys.securityPreset)
-            if !isApplyingPreset {
-                onChange?()
-            }
+    @Published private var storedSecurityPreset: SecurityPreset
+    var securityPreset: SecurityPreset {
+        get { storedSecurityPreset }
+        set {
+            setSecurityValue(\.storedSecurityPreset, newValue, key: Keys.securityPreset, requiresAuthorization: newValue == .balanced && lockProtectionEnabled, encode: { $0.rawValue })
         }
     }
 
@@ -337,32 +352,32 @@ final class SettingsStore: ObservableObject {
         self.defaults = defaults
 
         let storedHistoryLimit = defaults.object(forKey: Keys.historyLimit) as? Int ?? 250
-        historyLimit = storedHistoryLimit.clamped(to: 20...1_000)
+        self.storedHistoryLimit = storedHistoryLimit.clamped(to: 20...1_000)
 
         let storedPollInterval = defaults.object(forKey: Keys.pollInterval) as? Double ?? 0.65
-        pollInterval = storedPollInterval.isFinite
+        self.storedPollInterval = storedPollInterval.isFinite
             ? storedPollInterval.clamped(to: 0.25...2.0)
             : 0.65
-        persistHistory = defaults.object(forKey: Keys.persistHistory) as? Bool ?? true
-        captureImages = defaults.object(forKey: Keys.captureImages) as? Bool ?? true
-        captureFiles = defaults.object(forKey: Keys.captureFiles) as? Bool ?? true
-        filterSensitiveContent = defaults.object(forKey: Keys.filterSensitiveContent) as? Bool ?? true
-        excludedAppsRawText = Self.normalizeExcludedAppsText(
+        self.storedPersistHistory = defaults.object(forKey: Keys.persistHistory) as? Bool ?? true
+        self.storedCaptureImages = defaults.object(forKey: Keys.captureImages) as? Bool ?? true
+        self.storedCaptureFiles = defaults.object(forKey: Keys.captureFiles) as? Bool ?? true
+        self.storedFilterSensitiveContent = defaults.object(forKey: Keys.filterSensitiveContent) as? Bool ?? true
+        self.storedExcludedAppsRawText = Self.normalizeExcludedAppsText(
             defaults.string(forKey: Keys.excludedAppsRawText) ?? Self.defaultExcludedApps
         )
-        appCaptureRulesRawText = Self.normalizeRulesText(defaults.string(forKey: Keys.appCaptureRulesRawText) ?? "")
-        itemTTL = ClipboardItemTTL(rawValue: defaults.string(forKey: Keys.itemTTL) ?? "") ?? .never
-        maskedContentTTL = ClipboardItemTTL(rawValue: defaults.string(forKey: Keys.maskedContentTTL) ?? "") ?? .fiveMinutes
+        self.storedAppCaptureRulesRawText = Self.normalizeRulesText(defaults.string(forKey: Keys.appCaptureRulesRawText) ?? "")
+        self.storedItemTTL = ClipboardItemTTL(rawValue: defaults.string(forKey: Keys.itemTTL) ?? "") ?? .never
+        self.storedMaskedContentTTL = ClipboardItemTTL(rawValue: defaults.string(forKey: Keys.maskedContentTTL) ?? "") ?? .fiveMinutes
         let storedPerAppHistoryLimit = defaults.object(forKey: Keys.perAppHistoryLimit) as? Int ?? 80
-        perAppHistoryLimit = storedPerAppHistoryLimit.clamped(to: 5...500)
-        oneTimeCopyEnabled = defaults.object(forKey: Keys.oneTimeCopyEnabled) as? Bool ?? false
-        lockProtectionEnabled = defaults.object(forKey: Keys.lockProtectionEnabled) as? Bool ?? false
-        lockOnSystemEvents = defaults.object(forKey: Keys.lockOnSystemEvents) as? Bool ?? true
-        autoLockInterval = AutoLockInterval(rawValue: defaults.string(forKey: Keys.autoLockInterval) ?? "") ?? .fiveMinutes
-        clipboardClearInterval = ClipboardClearInterval(rawValue: defaults.string(forKey: Keys.clipboardClearInterval) ?? "") ?? .never
-        imageOCRIndexingEnabled = defaults.object(forKey: Keys.imageOCRIndexingEnabled) as? Bool ?? false
+        self.storedPerAppHistoryLimit = storedPerAppHistoryLimit.clamped(to: 5...500)
+        self.storedOneTimeCopyEnabled = defaults.object(forKey: Keys.oneTimeCopyEnabled) as? Bool ?? false
+        self.storedLockProtectionEnabled = defaults.object(forKey: Keys.lockProtectionEnabled) as? Bool ?? false
+        self.storedLockOnSystemEvents = defaults.object(forKey: Keys.lockOnSystemEvents) as? Bool ?? true
+        self.storedAutoLockInterval = AutoLockInterval(rawValue: defaults.string(forKey: Keys.autoLockInterval) ?? "") ?? .fiveMinutes
+        self.storedClipboardClearInterval = ClipboardClearInterval(rawValue: defaults.string(forKey: Keys.clipboardClearInterval) ?? "") ?? .never
+        self.storedImageOCRIndexingEnabled = defaults.object(forKey: Keys.imageOCRIndexingEnabled) as? Bool ?? false
         globalShortcutEnabled = defaults.object(forKey: Keys.globalShortcutEnabled) as? Bool ?? true
-        securityPreset = SecurityPreset(rawValue: defaults.string(forKey: Keys.securityPreset) ?? "") ?? .balanced
+        self.storedSecurityPreset = SecurityPreset(rawValue: defaults.string(forKey: Keys.securityPreset) ?? "") ?? .balanced
         onboardingCompleted = defaults.object(forKey: Keys.onboardingCompleted) as? Bool ?? false
 
         if #available(macOS 13.0, *) {
@@ -410,7 +425,7 @@ final class SettingsStore: ObservableObject {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            logger.error("Unable to update launch at login: \(error.localizedDescription, privacy: .public)")
+            logger.error("Unable to update launch at login: \(error.localizedDescription, privacy: .private)")
         }
     }
 
@@ -553,6 +568,7 @@ final class SettingsStore: ObservableObject {
     }
 
     func applySecurityPreset(_ preset: SecurityPreset, markOnboardingCompleted: Bool = false) {
+        guard allowsEditing, preset != .balanced || !lockProtectionEnabled || allowsReduction else { return }
         isApplyingPreset = true
         defer {
             isApplyingPreset = false

@@ -23,7 +23,7 @@ No objectionable content supplied by the developer, gambling, unrestricted embed
 Pricing:
 Free
 
-## macOS App Version 1.5.1
+## macOS App Version 1.6.0
 
 Screenshots:
 - release/app-store/screenshots/en-US/mac/01-private-clipboard-history.png
@@ -42,7 +42,7 @@ QUICK COPY, FROM YOUR KEYBOARD
 Press Option-Command-V to open a compact search panel. Find an item, move through results with the arrow keys, and press Return to copy it and return to your previous app. Use the menu bar or main window to browse text, links, images, and file references.
 
 SNIPPETS THAT FIT YOUR WORK
-Create, edit, duplicate, and tag reusable text. Turn a captured text item or URL into a snippet with an explicit Save as Snippet action. Create password-protected backups of loaded snippets and restore them on another Mac. Readable JSON import and export remain available as a separate choice.
+Create, edit, duplicate, and tag reusable text. Turn a captured text item or URL into a snippet with an explicit Save as Snippet action. Create password-protected backups of loaded snippets and restore them on another Mac running CoPaRe 1.6 or later. Backups made in 1.5 still open. Readable JSON import and export remain available as a separate choice.
 
 TEXT FROM IMAGES
 Select an image and choose Copy Text to recognize its text on your Mac. Recognition runs locally when you request it, without creating a stored OCR index.
@@ -51,12 +51,12 @@ CONTROL WHAT STAYS
 Pause capture, exclude apps, set per-app capture rules, and choose retention intervals. Pin items for the current session. Sensitive-content filtering helps skip likely secrets and protected pasteboard data.
 
 OPTIONAL AUTOMATIC PROTECTION
-Require local system authentication to unlock CoPaRe. Enable locking when you leave the app, when the display or Mac sleeps, when users switch, or after inactivity within CoPaRe. Set copied content to expire from the system clipboard; CoPaRe clears only its own unchanged copy and preserves anything copied afterward.
+Require local system authentication to unlock CoPaRe. Enable locking when you leave the app, when the display or Mac sleeps, when users switch, or after inactivity within CoPaRe. Set copied content to expire from the system clipboard. CoPaRe clears only its own unchanged copy and preserves anything copied afterward.
 
 LOCAL BY DESIGN
 No account, cloud sync, analytics, advertising SDKs, or telemetry. Saved snippets are encrypted at rest. Pending snippet edits are protected by encrypted recovery when locking, so they can survive a quit without saving captured history.
 
-CoPaRe copies selected content back to the clipboard; paste it using your usual app shortcut. It uses public macOS APIs and does not require Accessibility permission. The optional Search Web action opens a search in your default browser only when you choose it.
+CoPaRe copies selected content back to the clipboard. Paste it using your usual app shortcut. It uses public macOS APIs and does not require Accessibility permission. Search Web previews the Google query for confirmation. Strict disables web search and keeps CoPaRe copies on this Mac.
 
 Requires macOS 26.2 or later.
 
@@ -70,14 +70,15 @@ Marketing URL:
 https://copare.it/
 
 Version:
-1.5.1
+1.6.0
 
-What's New:
-CoPaRe 1.5.1 improves the menu bar experience:
+What's New
 
-- Keeps the clipboard menu at a consistent width for empty, short, and long history items.
-- Shows long previews and source-app names on one line with an ellipsis, while preserving the full content when copied.
-- Keeps CoPaRe available from the menu bar after closing its main window.
+- CoPaRe locks and stops recording even if pending edits cannot be written. If you see a recovery warning, unlock and save before quitting.
+- Strict keeps copies made by CoPaRe on this Mac, skips copies with uncertain origins and turns off web search. Other presets show you the exact Google query before opening your browser.
+- A sensitive representation can block an entire copy. An interrupted or failed privacy scan discards the pending capture.
+- Encrypted backups support locally generated passwords and automatic verification. You can still restore backups created with CoPaRe 1.5. Use 1.6 or later for new backups. Keep a backup made in 1.5 if you might return to that version.
+- Turning off persistence and exporting readable JSON now require confirmation. When unlock protection is enabled, macOS authenticates these actions and a full wipe.
 
 Copyright:
 © 2026 EDDY BOSCOLO
@@ -93,17 +94,16 @@ Not applicable
 Review notes:
 CoPaRe is a sandboxed, local macOS menu bar clipboard utility. No account, subscription, server, Accessibility permission, or external updater is required. Updates for this build are delivered through the Mac App Store.
 
-Version 1.5.1 is a menu bar layout and lifecycle fix. The app now owns its native status item using public AppKit NSStatusItem and SwiftUI NSHostingMenu APIs. The menu has a consistent width, and long history previews and source-app names are shortened only for display. Copied content remains unchanged. Closing the main window leaves the menu bar utility running.
+Version 1.6.0 adds stronger password-based backups and safety checks for locking, privacy filtering and deletion. Captures stay in the current session. Only explicitly saved snippets can persist on disk.
 
-Clipboard retention, snippet encryption, permissions, data collection, pricing, and the rest of the functionality are unchanged from 1.5.0. Captured history stays in the current session; only explicitly saved snippets are eligible for encrypted persistence. The App Store build remains sandboxed, with no external updater.
+Suggested review steps
 
-Suggested review steps:
-1. Launch CoPaRe and complete or skip onboarding if shown.
-2. Open the CoPaRe menu bar icon with an empty or short history and note the menu width.
-3. Copy a long, non-sensitive, multiline text sample in another app. Open the menu again: it retains the same width, and the preview stays on one line with an ellipsis as needed.
-4. Select the item from the menu and paste it in the original app. Confirm the full text, including its original line breaks, is preserved.
-5. Open and then close the main CoPaRe window. Confirm the menu bar icon still works and can reopen the main window.
-6. Press Option-Command-V to verify Quick Copy remains available. If unlock protection is enabled, authenticate locally when prompted.
+1. Complete onboarding and create a snippet with example text.
+2. In Settings, choose Create Encrypted Backup and set or generate a password. Restore the backup and check duplicate handling.
+3. Choose JSON export and cancel at the readable-text warning.
+4. Choose Search Web on ordinary text, inspect the query and cancel. Strict hides this option.
+5. Turn on unlock protection, unlock with macOS and cancel a prompt to turn off persistence. The saved snippet should remain available.
+6. Open Quick Copy with Option-Command-V. Lock CoPaRe and verify that history is hidden.
 
 Contact first name:
 Eddy
@@ -148,14 +148,9 @@ No third-party crash reporting. Any crash reports are handled by Apple's system 
 
 ## Export Compliance
 
-Uses encryption:
-Yes, using encryption supplied by macOS only.
+Both variants use CryptoKit AES-256-GCM, HKDF-SHA256, Security and Keychain for local protection. CommonCrypto PBKDF2-HMAC-SHA256 remains available for reading v1 backups. New v2 backups use the statically linked Clibsodium product of swift-sodium 0.12.0 for Argon2id password derivation. No application server or user account is involved.
 
-Encryption explanation:
-CoPaRe uses Apple's CryptoKit, CommonCrypto, and Security frameworks for local data protection. Saved snippets and pending snippet recovery use authenticated encryption and Keychain protection. Portable password-protected backups use PBKDF2-HMAC-SHA256 through CommonCrypto and AES-256-GCM through CryptoKit. No cryptographic implementation is bundled with the app. There is no VPN, secure messaging, DRM, cryptocurrency, proprietary network encryption, or server-side processing.
-
-Declaration:
-ITSAppUsesNonExemptEncryption is NO. The app uses the operating-system-only encryption category documented by Apple: https://developer.apple.com/help/app-store-connect/reference/export-compliance-documentation-for-encryption/
+The previous operating-system-only declaration no longer describes the dependencies. The 1.6 source omits the automatic exemption answer. Complete the [App Store Connect export compliance questionnaire](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) for the actual build and distribution territories. Supply any documentation requested by Apple before release.
 
 ## Build Selection
 
@@ -166,10 +161,9 @@ Bundle ID:
 io.copare.app
 
 Version:
-1.5.1
+1.6.0
 
 Build:
-22
+23
 
-Local package:
-build/app-store/export-local-v1.5.1/CoPaRe.pkg
+Build the package with scripts/app-store-build.sh before submission.

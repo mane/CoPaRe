@@ -3,8 +3,8 @@
 ## Current Target
 
 - App: CoPaRe
-- Version: 1.5.1
-- Build: 22
+- Version: 1.6.0
+- Build: 23
 - Bundle ID: io.copare.app
 - Apple ID: 6771382344
 - Team ID: 6246LWZM9N
@@ -24,7 +24,7 @@
 
 ## Local Verification
 
-Run this whenever the App Store path changes. Preserve any existing `build/app-store/export/` package first because the script replaces its working and export directories.
+Run this whenever the App Store path changes. Unsigned checks preserve `build/app-store/export/`. Save any package you need before running a new signed export.
 
 ```bash
 ./scripts/app-store-build.sh --unsigned-check
@@ -57,11 +57,11 @@ The upload only delivers a build. Wait for processing, select the build in the m
 
 ## What's New
 
-CoPaRe 1.5.1 improves the menu bar experience:
-
-- Keeps the clipboard menu at a consistent width for empty, short, and long history items.
-- Shows long previews and source-app names on one line with an ellipsis, while preserving the full content when copied.
-- Keeps CoPaRe available from the menu bar after closing its main window.
+- CoPaRe locks and stops recording even if pending edits cannot be written. If you see a recovery warning, unlock and save before quitting.
+- Strict keeps copies made by CoPaRe on this Mac, skips copies with uncertain origins and turns off web search. Other presets show you the exact Google query before opening your browser.
+- A sensitive representation can block an entire copy. An interrupted or failed privacy scan discards the pending capture.
+- Encrypted backups support locally generated passwords and automatic verification. You can still restore backups created with CoPaRe 1.5. Use 1.6 or later for new backups. Keep a backup made in 1.5 if you might return to that version.
+- Turning off persistence and exporting readable JSON now require confirmation. When unlock protection is enabled, macOS authenticates these actions and a full wipe.
 
 ## App Privacy And Encryption
 
@@ -72,19 +72,26 @@ CoPaRe 1.5.1 improves the menu bar experience:
 - Recognition and clipboard processing happen on the Mac.
 - Optional Search Web opens the user's default browser with selected text only after an explicit action.
 - Clipboard captures are session-only. Only explicitly saved snippets can persist in the encrypted vault or protected pending-change recovery file.
-- Backups are encrypted using macOS CommonCrypto and CryptoKit. Readable JSON export remains a distinct user-selected action.
-- `ITSAppUsesNonExemptEncryption` is `NO` under Apple's operating-system-only encryption category. Reassess if a bundled cryptographic implementation or other encryption use is introduced.
+Both variants use CryptoKit AES-256-GCM, HKDF-SHA256, Security and Keychain for local protection. CommonCrypto PBKDF2-HMAC-SHA256 remains available for reading v1 backups. New v2 backups use the statically linked Clibsodium product of swift-sodium 0.12.0 for Argon2id password derivation. No application server or user account is involved.
+
+The previous operating-system-only declaration no longer describes the dependencies. The 1.6 source omits the automatic exemption answer. Complete the [App Store Connect export compliance questionnaire](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) for the actual build and distribution territories. Supply any documentation requested by Apple before release.
 
 ## App Store Connect Release Steps
 
 1. Open the CoPaRe record for Apple ID `6771382344` and confirm bundle ID `io.copare.app`.
-2. Create macOS version `1.5.1` and apply the English metadata, What's New, and detailed review notes from `APP_STORE_METADATA_en-US.md`.
+2. Create macOS version `1.6.0` and apply the English metadata, What's New, and detailed review notes from `APP_STORE_METADATA_en-US.md`.
 3. Preserve existing review contact details, price, availability, category, and age-rating information unless Apple requires a specific update.
 4. Verify existing macOS screenshots remain accurate for the submitted interface and add current screenshots when needed.
-5. Upload the App Store build and wait until `1.5.1 (22)` finishes processing. Select that exact build for the new version.
+5. Upload the App Store build and wait until `1.6.0 (23)` finishes processing. Select that exact build for the new version.
 6. Confirm App Privacy and encryption declarations match the implementation described above. Check any outstanding agreement or questionnaire requirements presented by Apple.
 7. Keep automatic release after approval selected. Add the version for review and complete the review submission.
 8. Record the resulting App Review status. A successful upload or submission is not yet a public App Store release; distribution starts after Apple approves and releases the version.
+
+## 1.6.0 upload
+
+On 13 December 2026 the signed Mac App Store build passed archive and package checks. Xcode confirmed upload of 1.6.0 (23) and App Store Connect showed the build processing. The macOS version record retained the three screenshots and automatic release after approval. Its release notes, description and review instructions were updated. Processing completed, and build 23 was selected and saved in version 1.6.0.
+
+App Store Connect then showed **Missing Compliance**. The build includes third-party cryptographic code and CoPaRe is available in France. On the standard-algorithm path Apple requests the French encryption declaration approval form. See [Apple's requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/) and the [French declaration portal](https://demarche.numerique.gouv.fr/commencer/declaration-relative-a-un-moyen-de-cryptologie). Keep the existing territories. Submission to App Review remains pending.
 
 ## Previous Release Verification
 
@@ -101,7 +108,7 @@ On 2026-09-23, App Store Connect completed processing for `1.5.0 (21)` and the b
 
 This records successful submission, not Apple approval or public App Store availability of `1.5.0`.
 
-## Current Release Verification
+## Release verification for 1.5.1
 
 On 2026-10-27, Apple's public catalog and App Store Connect confirmed CoPaRe (`io.copare.app`, Apple ID `6771382344`) at version `1.5.0`, released on 2026-09-23 and ready for distribution. The highest build visible in TestFlight before this release was `21`.
 
@@ -114,7 +121,7 @@ macOS version `1.5.1` was created in App Store Connect and its What's New and Ap
 - The existing archive was exported and uploaded successfully without recompilation. The CLI confirmed `Upload succeeded` and `EXPORT SUCCEEDED` on 2026-10-27, and App Store Connect completed processing for `1.5.1 (22)`.
 - Build `1.5.1 (22)` was selected and saved for macOS version `1.5.1`. The saved selection and automatic release settings were verified before submission.
 
-## Current Submission Result
+## Submission result for 1.5.1
 
 On 2026-10-27 at 12:23 PM Europe/Rome, CoPaRe `1.5.1 (22)` was submitted to App Review. App Store Connect confirmed the following:
 

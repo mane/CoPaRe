@@ -2,7 +2,7 @@
 
 Static pages for `https://copare.it`. The production site is served by Apache at
 `/var/www/copare.it/public` on the configured SSH host. Publish the contents of
-this directory as the web root; preserve the server configuration and take a
+this directory as the web root. Preserve the server configuration and take a
 backup before deployment.
 
 The site uses no JavaScript, external fonts, analytics, cookies, or network
@@ -12,12 +12,14 @@ Content Security Policy (`script-src 'none'; style-src 'self'`).
 
 The actual app icon is copied to `assets/app-icon.png`. Existing product
 screenshots in `assets/optimized/` are responsive WebP images showing example
-content; the website does not fabricate new app UI. The original App Store
+content. The website does not fabricate new app UI. The original App Store
 screenshots are not published from this directory.
 
-The homepage describes version 1.5 and explicitly distinguishes the GitHub
+The homepage describes version 1.6.0 and explicitly distinguishes the GitHub
 release from App Store availability, which depends on Apple's review. Keep
-these statements current when preparing future releases.
+these statements current when preparing future releases. Verify the versioned
+DMG and release notes links on GitHub before switching the web root. The
+backup guide at `/support/#backups` covers migration in both editions.
 
 ## Local preview
 

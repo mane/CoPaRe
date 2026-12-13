@@ -73,6 +73,7 @@ struct CoPaReApp: App {
                 .appendingPathComponent("snippets.json")
             let sessionKey = SymmetricKey(size: .bits256)
             let keyOperations = SnippetKeyOperations(
+                read: { _, _, _, _ in sessionKey },
                 loadOrCreate: { _, _, _ in sessionKey },
                 delete: { _, _ in }
             )
@@ -90,7 +91,8 @@ struct CoPaReApp: App {
                 captureService: captureService,
                 startsAutomatically: false,
                 lockSnapshotKeyLoader: { _ in sessionKey },
-                lockSnapshotKeyDeleter: {}
+                lockSnapshotKeyDeleter: {},
+                authenticateForAction: { _, _ in false }
             )
             cleanupTestEnvironment = {
                 privatePasteboard.clearContents()

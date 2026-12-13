@@ -11,7 +11,7 @@ struct MenuBarLayoutTests {
             MenuBarContentView()
                 .defaultAppStorage(fixture.defaults)
                 .environmentObject(fixture.manager)
-                .environmentObject(AppUpdateChecker())
+                .environmentObject(AppUpdateChecker(startUpdater: false))
                 .environmentObject(WindowCoordinator())
         )
         let menu = controller.menu
@@ -72,6 +72,35 @@ struct MenuBarLayoutTests {
         let captureEntry = try #require(menu.items.first { $0.submenu?.item(withTitle: "Copy") != nil })
         #expect(captureEntry.title.hasSuffix("…"))
         #expect(!captureEntry.title.contains(where: { $0.isNewline || $0 == "\t" }))
+        withExtendedLifetime(controller) {}
+    }
+
+    @Test func statusMenuHidesSearchForSecretsAndShowsOnlyLockedActionsAfterStorageFailure() async throws {
+        let f = try IsolatedClipboardFixture(persistHistory: true, lockProtection: true)
+        let controller = MenuBarController(content:
+            MenuBarContentView()
+                .defaultAppStorage(f.defaults)
+                .environmentObject(f.manager)
+                .environmentObject(AppUpdateChecker(startUpdater: false))
+                .environmentObject(WindowCoordinator())
+        )
+        let menu = controller.menu
+        await f.manager.unlock()
+        let id = try #require(f.manager.addSnippet(title: "Test topic", body: "Synthetic only"))
+        try await refresh(menu)
+        let ordinary = try #require(menu.item(withTitle: "Test topic")?.submenu)
+        #expect(ordinary.item(withTitle: "Search Web…") != nil)
+        try #require(f.manager.updateSnippet(itemID: id, title: "Test topic", body: "password=synthetic", tags: []))
+        try await refresh(menu)
+        let hidden = try #require(menu.item(withTitle: "Test topic")?.submenu)
+        #expect(hidden.item(withTitle: "Search Web…") == nil)
+        try f.checkpointStore.clear()
+        try FileManager.default.createDirectory(at: f.checkpointStore.fileURL, withIntermediateDirectories: false)
+        #expect(f.manager.lockAutomatically())
+        try await refresh(menu)
+        #expect(menu.item(withTitle: "CoPaRe is locked") != nil)
+        #expect(menu.item(withTitle: "Test topic") == nil)
+        #expect(!menu.items.contains(where: { $0.submenu?.item(withTitle: "Copy") != nil }))
         withExtendedLifetime(controller) {}
     }
 

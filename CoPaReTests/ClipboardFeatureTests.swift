@@ -133,7 +133,7 @@ struct ClipboardFeatureTests {
         fixture.manager.addSnippet(title: "Remove", body: "remove on wipe")
         #expect(fixture.manager.lockAutomatically())
         #expect(fixture.checkpointStore.exists)
-        fixture.manager.secureWipeEntireHistory()
+        await fixture.manager.secureWipeEntireHistory()
         for _ in 0..<100 where fixture.manager.isVaultTransitioning { await Task.yield() }
         #expect(!fixture.manager.isVaultTransitioning)
         #expect(!fixture.manager.secureWipeFailed)
@@ -143,8 +143,9 @@ struct ClipboardFeatureTests {
         #expect(deletions == 1)
     }
 
-    @Test func inactivityUsesAppActivityAndHonorsDisabledProtection() throws {
+    @Test func inactivityUsesAppActivityAndHonorsDisabledProtection() async throws {
         let fixture = try IsolatedClipboardFixture(lockProtection: true)
+        await fixture.manager.unlock()
         fixture.settings.autoLockInterval = .oneMinute
         var now = Date()
         var reasons: [AutoLockService.Reason] = []

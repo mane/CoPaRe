@@ -149,22 +149,21 @@ resolve_version() {
 }
 
 RELEASE_VERSION="$(resolve_version)"
+if [[ ! "${RELEASE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Error: expected a release version in X.Y.Z format." >&2
+  exit 1
+fi
 if [[ -z "${SPARKLE_DOWNLOAD_URL_PREFIX}" ]]; then
   SPARKLE_DOWNLOAD_URL_PREFIX="https://github.com/mane/CoPaRe/releases/download/v${RELEASE_VERSION}/"
 fi
+SPARKLE_DOWNLOAD_URL_PREFIX="${SPARKLE_DOWNLOAD_URL_PREFIX%/}/"
 DMG_NAME="${APP_NAME}-v${RELEASE_VERSION}.dmg"
 DMG_PATH="${DIST_DIR}/${DMG_NAME}"
 SHA_PATH="${DMG_PATH}.sha256"
 ZIP_NAME="${APP_NAME}-v${RELEASE_VERSION}.zip"
 ZIP_PATH="${RELEASE_DIR}/${ZIP_NAME}"
-APP_PRODUCT_PATH="${DERIVED_DATA_DIR}/Build/Products/${CONFIGURATION}/${APP_NAME}.app"
 STAGED_APP_PATH="${DMG_ROOT_DIR}/${APP_NAME}.app"
-SPARKLE_FRAMEWORK_PATH="${STAGED_APP_PATH}/Contents/Frameworks/Sparkle.framework"
-SPARKLE_FRAMEWORK_VERSION_PATH="${SPARKLE_FRAMEWORK_PATH}/Versions/B"
-SPARKLE_AUTOUPDATE_PATH="${SPARKLE_FRAMEWORK_VERSION_PATH}/Autoupdate"
-SPARKLE_UPDATER_PATH="${SPARKLE_FRAMEWORK_VERSION_PATH}/Updater.app"
-SPARKLE_DOWNLOADER_XPC_PATH="${SPARKLE_FRAMEWORK_VERSION_PATH}/XPCServices/Downloader.xpc"
-SPARKLE_INSTALLER_XPC_PATH="${SPARKLE_FRAMEWORK_VERSION_PATH}/XPCServices/Installer.xpc"
+DEVELOPER_ID_DIR=""
 DMG_BACKGROUND_NAME="dmg-background.png"
 DMG_BACKGROUND_DIR="${DMG_ROOT_DIR}/.background"
 DMG_BACKGROUND_PATH="${DMG_BACKGROUND_DIR}/${DMG_BACKGROUND_NAME}"
@@ -242,7 +241,7 @@ create_styled_dmg() {
     "size": {"width": 720, "height": 460}
   },
   "contents": [
-    {"path": "${STAGED_APP_PATH}", "type": "file", "x": 180, "y": 255, "hide_extension": true},
+    {"path": "${STAGED_APP_PATH}", "type": "file", "x": 180, "y": 255, "hide_extension": false},
     {"path": "/Applications", "type": "link", "name": "Applications", "x": 540, "y": 255}
   ]
 }
@@ -255,6 +254,9 @@ EOF
 }
 
 cleanup_mount() {
+  if [[ -n "${DEVELOPER_ID_DIR}" && -d "${DEVELOPER_ID_DIR}" ]]; then
+    rm -rf "${DEVELOPER_ID_DIR}"
+  fi
   if [[ -n "${MOUNT_POINT:-}" && -d "${MOUNT_POINT}" ]]; then
     hdiutil detach "${MOUNT_POINT}" >/dev/null 2>&1 || true
   fi
@@ -298,46 +300,42 @@ run_spctl_check() {
   exit 1
 }
 
-strip_quarantine_attributes() {
-  local target="$1"
-
-  if command -v xattr >/dev/null 2>&1; then
-    xattr -dr com.apple.quarantine "${target}" 2>/dev/null || true
-  fi
-}
-
-sign_path() {
-  local path="$1"
-  shift
-
-  codesign --force --timestamp --options runtime --sign "${SIGN_IDENTITY}" "$@" "${path}"
-}
-
-sign_staged_app_bundle() {
-  if [[ ! -d "${SPARKLE_FRAMEWORK_PATH}" ]]; then
-    echo "Error: Sparkle.framework not found at ${SPARKLE_FRAMEWORK_PATH}" >&2
-    exit 1
-  fi
-
-  strip_quarantine_attributes "${STAGED_APP_PATH}"
-
-  sign_path "${SPARKLE_AUTOUPDATE_PATH}"
-  sign_path "${SPARKLE_UPDATER_PATH}"
-  sign_path "${SPARKLE_DOWNLOADER_XPC_PATH}"
-  sign_path "${SPARKLE_INSTALLER_XPC_PATH}"
-  sign_path "${SPARKLE_FRAMEWORK_PATH}"
-  sign_path "${STAGED_APP_PATH}" --preserve-metadata=identifier,entitlements,flags
-}
-
 mkdir -p "${DIST_DIR}" "${RELEASE_DIR}" "${BUILD_DIR}"
+DEVELOPER_ID_DIR="$(mktemp -d "${BUILD_DIR}/developer-id.XXXXXX")"
+ARCHIVE="${DEVELOPER_ID_DIR}/CoPaRe.xcarchive"
+APP_PRODUCT_PATH="${DEVELOPER_ID_DIR}/export/CoPaRe.app"
+TEAM_ID="6246LWZM9N"
+BUNDLE_ID="io.copare.app"
 
-if [[ "${CLEAN_BUILD}" == "1" ]]; then
-  echo "[1/11] Clean build ${APP_NAME} (${CONFIGURATION})"
-  xcodebuild -project "${ROOT_DIR}/${PROJECT_FILE}" -scheme "${SCHEME}" -configuration "${CONFIGURATION}" -destination 'platform=macOS' -derivedDataPath "${DERIVED_DATA_DIR}" clean build
-else
-  echo "[1/11] Build ${APP_NAME} (${CONFIGURATION})"
-  xcodebuild -project "${ROOT_DIR}/${PROJECT_FILE}" -scheme "${SCHEME}" -configuration "${CONFIGURATION}" -destination 'platform=macOS' -derivedDataPath "${DERIVED_DATA_DIR}" build
-fi
+echo "[1/11] Archive and export ${APP_NAME} with a Developer ID profile"
+actions=(archive)
+if [[ "${CLEAN_BUILD}" == "1" ]]; then actions=(clean archive); fi
+xcodebuild -project "${ROOT_DIR}/${PROJECT_FILE}" -scheme "${SCHEME}" \
+  -configuration "${CONFIGURATION}" -destination 'generic/platform=macOS' \
+  -derivedDataPath "${DERIVED_DATA_DIR}" -archivePath "${ARCHIVE}" \
+  CODE_SIGNING_ALLOWED=NO "${actions[@]}"
+
+# Describe the private Keychain group on the intermediate archive. Only the
+# Xcode Developer ID export may be staged. It provisions the group without
+# registering the build machine as a development device.
+ENTITLEMENTS="${DEVELOPER_ID_DIR}/archive.entitlements"
+sed -e 's/$(AppIdentifierPrefix)/'${TEAM_ID}'./g' \
+    -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/'${BUNDLE_ID}'/g' \
+    "${ROOT_DIR}/CoPaRe/CoPaRe.Distribution.entitlements" > "${ENTITLEMENTS}"
+plutil -insert com\\.apple\\.application-identifier -string "${TEAM_ID}.${BUNDLE_ID}" "${ENTITLEMENTS}"
+plutil -insert com\\.apple\\.developer\\.team-identifier -string "${TEAM_ID}" "${ENTITLEMENTS}"
+codesign --force --sign - --options runtime --entitlements "${ENTITLEMENTS}" \
+  "${ARCHIVE}/Products/Applications/${APP_NAME}.app"
+
+OPTIONS="${DEVELOPER_ID_DIR}/ExportOptions.plist"
+plutil -create xml1 "${OPTIONS}"
+plutil -insert method -string developer-id "${OPTIONS}"
+plutil -insert signingStyle -string automatic "${OPTIONS}"
+plutil -insert signingCertificate -string "${SIGN_IDENTITY}" "${OPTIONS}"
+plutil -insert teamID -string "${TEAM_ID}" "${OPTIONS}"
+plutil -insert manageAppVersionAndBuildNumber -bool NO "${OPTIONS}"
+xcodebuild -exportArchive -archivePath "${ARCHIVE}" -exportPath "${DEVELOPER_ID_DIR}/export" \
+  -exportOptionsPlist "${OPTIONS}" -allowProvisioningUpdates
 
 if [[ ! -d "${APP_PRODUCT_PATH}" ]]; then
   echo "Error: built app not found at ${APP_PRODUCT_PATH}" >&2
@@ -352,9 +350,13 @@ ditto "${APP_PRODUCT_PATH}" "${STAGED_APP_PATH}"
 ln -s /Applications "${DMG_ROOT_DIR}/Applications"
 generate_dmg_background
 
-echo "[3/11] Sign app bundle"
-sign_staged_app_bundle
-codesign --verify --deep --strict --verbose=2 "${STAGED_APP_PATH}"
+echo "[3/11] Verify Developer ID app bundle and helpers"
+codesign --verify --all-architectures --deep --strict --verbose=2 "${STAGED_APP_PATH}"
+signing_details="$(codesign -dv --verbose=4 "${STAGED_APP_PATH}" 2>&1)"
+if ! grep -Fxq "Authority=${SIGN_IDENTITY}" <<<"${signing_details}"; then
+  echo "Error: unexpected Developer ID signer." >&2
+  exit 1
+fi
 "${ROOT_DIR}/scripts/security-check.sh" "${STAGED_APP_PATH}"
 
 if [[ ! -x "${GENERATE_APPCAST_BIN}" ]]; then
@@ -364,21 +366,18 @@ if [[ ! -x "${GENERATE_APPCAST_BIN}" ]]; then
 fi
 
 echo "[4/11] Create Sparkle update archive ${ZIP_NAME}"
-# Keep older local archives, but publish only the current version in the feed.
-rm -f "${ZIP_PATH}"
-ditto -c -k --sequesterRsrc --keepParent "${STAGED_APP_PATH}" "${ZIP_PATH}"
-
-echo "[5/11] Refresh Sparkle appcast"
+# Keep unverified output separate from all previous release artifacts.
 TEMP_APPCAST_DIR="$(mktemp -d "${BUILD_DIR}/appcast.XXXXXX")"
-cp "${ZIP_PATH}" "${TEMP_APPCAST_DIR}/${ZIP_NAME}"
+ditto -c -k --sequesterRsrc --keepParent "${STAGED_APP_PATH}" "${TEMP_APPCAST_DIR}/${ZIP_NAME}"
+
+echo "[5/11] Generate and verify Sparkle appcast and archive"
 "${GENERATE_APPCAST_BIN}" \
   --account "${SPARKLE_KEY_ACCOUNT}" \
   --download-url-prefix "${SPARKLE_DOWNLOAD_URL_PREFIX}" \
   "${TEMP_APPCAST_DIR}"
-# Preserve Sparkle's signed bytes exactly; never rewrite the generated XML.
-cp "${TEMP_APPCAST_DIR}/appcast.xml" "${RELEASE_DIR}/appcast.xml"
-rm -rf "${TEMP_APPCAST_DIR}"
-TEMP_APPCAST_DIR=""
+swift "${ROOT_DIR}/scripts/verify-appcast.swift" \
+  "${TEMP_APPCAST_DIR}/appcast.xml" "${TEMP_APPCAST_DIR}/${ZIP_NAME}" \
+  "${STAGED_APP_PATH}" "${RELEASE_VERSION}" "${SPARKLE_DOWNLOAD_URL_PREFIX}"
 
 echo "[6/11] Create DMG ${DMG_NAME}"
 rm -f "${DMG_PATH}" "${SHA_PATH}"
@@ -410,6 +409,7 @@ run_spctl_check "DMG Gatekeeper assessment" spctl -a -t open --context context:p
 ATTACH_OUT="$(hdiutil attach "${DMG_PATH}" -readonly -nobrowse)"
 MOUNT_POINT="$(extract_mount_point "${ATTACH_OUT}")"
 if [[ -n "${MOUNT_POINT}" ]]; then
+  codesign --verify --all-architectures --deep --strict --verbose=1 "${MOUNT_POINT}/${APP_NAME}.app"
   run_spctl_check "mounted app Gatekeeper assessment" spctl -a -vvv -t exec "${MOUNT_POINT}/${APP_NAME}.app"
 fi
 
@@ -422,6 +422,10 @@ if [[ -n "${MOUNT_POINT}" ]]; then
   hdiutil detach "${MOUNT_POINT}" >/dev/null
   MOUNT_POINT=""
 fi
+
+# Preserve Sparkle's signed bytes exactly and replace the feed last.
+mv -f "${TEMP_APPCAST_DIR}/${ZIP_NAME}" "${ZIP_PATH}"
+mv -f "${TEMP_APPCAST_DIR}/appcast.xml" "${RELEASE_DIR}/appcast.xml"
 
 if [[ "${SKIP_INSTALL}" != "1" ]]; then
   echo "[11/11] Install verified app to ${INSTALL_PATH}"

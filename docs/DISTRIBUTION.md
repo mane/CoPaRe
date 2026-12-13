@@ -23,18 +23,20 @@ The following features use the same implementation in both targets. They add no 
 | Snippet editing | SwiftUI editors update the local snippet model and existing encrypted vault. Saving captured text or a URL as a snippet is explicit and leaves the original capture session-only. |
 | Automatic locking | Local AppKit input events measure interaction within CoPaRe. Documented app/workspace notifications cover app focus loss, display/Mac sleep and user switching. LocalAuthentication and the existing Keychain protection handle unlock. |
 | Clipboard expiry | A timer records the pasteboard change count for CoPaRe's own copy and clears it only while that count is still current. Newer copies are preserved. |
-| Portable backups | Native save/open panels use the existing user-selected read/write entitlement. CommonCrypto PBKDF2-HMAC-SHA256 derives a key from the password; CryptoKit AES-256-GCM encrypts and authenticates the backup. No password or derived key is saved. |
+| Portable backups | Native save/open panels use the existing user-selected read/write entitlement. Argon2id derives keys for new files. The v1 reader retains CommonCrypto PBKDF2-HMAC-SHA256. CryptoKit AES-256-GCM protects both formats. No password or derived key is saved. |
 | Copy Text from images | Vision recognizes text on the device after an explicit action. Results go directly to the copy action without becoming a persistent OCR index or clipboard-history entry. |
 
 Automatic locking is optional and requires unlock protection. Inactivity means inactivity within CoPaRe, rather than system-wide input monitoring. Locking on focus loss also locks CoPaRe when Quick Copy returns to another app. There is no dependency on undocumented screen-lock notifications.
 
-With snippet persistence and unlock protection enabled, pending snippet records and deletion markers are atomically checkpointed to `snippets-pending.json` inside the app's existing support container. CryptoKit authenticates and encrypts this file using the protected lock-snapshot key obtained during an authenticated session. It contains no captured clipboard history. Unlock recovers pending changes before showing the session and merges them with the normal snippet vault; the checkpoint is removed after a successful save. Secure Wipe removes the checkpoint and its protected key as well as the normal vault. This uses the existing sandbox container and Keychain access, with no additional entitlement.
+With snippet persistence and unlock protection enabled, pending snippet records and deletion markers are atomically checkpointed to `snippets-pending.json` inside the app's existing support container. CryptoKit authenticates and encrypts this file using a dedicated HKDF-derived key from the authenticated session. It contains no captured clipboard history. Unlock recovers pending changes before showing the session and merges them with the normal snippet vault; the checkpoint is removed after a successful save. Secure Wipe removes the checkpoint and its protected key as well as the normal vault. This uses the existing sandbox container and Keychain access, with no additional entitlement.
 
 The manager retains the protected snapshot key and the authenticated `LAContext` only while unlocked. Protected vault operations reuse that context with `interactionNotAllowed` enabled; they do not initiate another authentication prompt during the unlocked session. Locking discards the cached snapshot key and invalidates the context. The normal saved-snippets vault still requires an explicit load after startup, apart from restoring pending changes from the recovery file after authenticated unlock.
 
 The App Store target continues to exclude Sparkle, its update configuration and updater-specific permissions. These implementation and bundle checks support the App Store submission; approval remains subject to Apple's review.
 
-The App Store variant uses encryption supplied by macOS (`CryptoKit`, `CommonCrypto` and `Security`), with no bundled cryptographic implementation. Its `ITSAppUsesNonExemptEncryption = NO` declaration follows Apple's [operating-system-only encryption category](https://developer.apple.com/help/app-store-connect/reference/export-compliance-documentation-for-encryption/). Reassess that declaration if future dependencies or encryption implementations change.
+Both variants use CryptoKit AES-256-GCM, HKDF-SHA256, Security and Keychain for local protection. CommonCrypto PBKDF2-HMAC-SHA256 remains available for reading v1 backups. New v2 backups use the statically linked Clibsodium product of swift-sodium 0.12.0 for Argon2id password derivation. No application server or user account is involved.
+
+The previous operating-system-only declaration no longer describes the dependencies. The 1.6 source omits the automatic exemption answer. Complete the [App Store Connect export compliance questionnaire](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) for the actual build and distribution territories. Supply any documentation requested by Apple before release.
 
 ## Feature validation before distribution
 
@@ -68,7 +70,7 @@ xcodebuild -project CoPaRe.xcodeproj -scheme 'CoPaRe GitHub Release' \
 ./scripts/app-store-build.sh --unsigned-check
 ```
 
-These unsigned builds validate source and bundle shape, not distribution signatures. Use the signed channel-specific flow below for release artifacts. The App Store packaging check writes under `build/app-store/`; preserve any existing export you need before running it.
+These unsigned builds validate source and bundle shape. They skip distribution signing. Use the signed channel-specific flow below for release artifacts. The App Store packaging check writes under `build/app-store/` and leaves existing exports in place.
 
 Exercise these workflows in both variants using non-sensitive test data:
 
@@ -108,14 +110,22 @@ git commit -am "Bump release to vX.Y.Z"
 git push origin main --tags
 ```
 
+## GitHub updater checks for 1.6
+
+The GitHub target pins [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0). Repeat the update tests after changing the pinned version. The App Store project removes only Sparkle and preserves Clibsodium.
+
+Keep the existing Ed25519 key. The 1.5.1 feed lacks the channel bundle identifier required by 1.6. Generate the new signed feed with the 2.11 tools. Publish the exact matching ZIP first, then the verified feed with the channel identifier, before making the DMG available to users. Rehearse a 1.5.1 upgrade in a separate test environment. Confirm both the app signature and nested helper signatures on the signed build.
+
+The release verifier checks the XML and ZIP signatures, app identifier, build, marketing version, download URL, byte length and archived Info.plist. The client disables installer packages and signed-feed failure fallback. Preserve independent secure backups of the production signing key. Plan any rotation while the existing key is available. See the [offline signature tests and rotation plan](../scripts/update-signatures/README.md).
+
 ## Signed DMG release flow
 
 Use `scripts/release.sh` when you want a signed distribution DMG and a Sparkle-ready update archive.
 
 The script:
 
-- builds a Distribution app
-- signs the app with your `Developer ID Application` certificate
+- archives a universal Distribution build, then uses Xcode's Developer ID export with automatic provisioning for the private Keychain group. An Apple developer account with profile access must be available in Xcode. The unsigned archive and its ad hoc signature are intermediate files only.
+- signs the exported app with your `Developer ID Application` certificate and checks the provisioning profile, app ID, Keychain group and nested signatures
 - validates security entitlements
 - creates `release/CoPaRe-vX.Y.Z.zip` from the signed app bundle for Sparkle
 - refreshes `release/appcast.xml` using Sparkle's `generate_appcast` tool and your EdDSA update key, with only the current ZIP in a temporary generation directory

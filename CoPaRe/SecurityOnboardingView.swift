@@ -143,13 +143,15 @@ struct SecurityOnboardingView: View {
 
                 if isLastStep {
                     Button(didSelectPreset || !settings.onboardingCompleted ? "Finish with \(selectedPreset.label)" : "Finish") {
-                        if !manager.isLocked, didSelectPreset || !settings.onboardingCompleted {
-                            settings.applySecurityPreset(selectedPreset, markOnboardingCompleted: true)
-                        } else {
-                            settings.onboardingCompleted = true
+                        Task { @MainActor in
+                            if !manager.isLocked, didSelectPreset || !settings.onboardingCompleted {
+                                guard await manager.selectPreset(selectedPreset, completeOnboarding: true) else { return }
+                            } else {
+                                settings.onboardingCompleted = true
+                            }
+                            onComplete()
+                            dismiss()
                         }
-                        onComplete()
-                        dismiss()
                     }
                     .buttonStyle(.borderedProminent)
                 } else {

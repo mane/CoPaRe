@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 nonisolated struct SnippetTransferDocument: Codable, Sendable {
     let version: Int
@@ -85,6 +86,18 @@ nonisolated enum SnippetTransfer {
 
     }
 
+    // A vault or checkpoint path must never trigger recursive directory removal.
+    static func removeFileIfPresent(at url: URL) throws {
+        guard url.isFileURL else { throw POSIXError(.EINVAL) }
+        try url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { throw POSIXError(.EINVAL) }
+            if Darwin.unlink(path) != 0 {
+                let code = errno
+                if code != ENOENT { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+            }
+        }
+    }
+
     static func decode(_ data: Data) throws -> SnippetTransferDocument {
         guard data.count <= maximumFileBytes else {
             throw SnippetTransferError.fileTooLarge
@@ -127,9 +140,36 @@ nonisolated enum SnippetTransfer {
     }
 
     static func writeData(_ data: Data, to url: URL) throws {
+        guard url.isFileURL else { throw SnippetTransferError.writeFailed }
+        // A sandbox save panel can authorize a single file, not its siblings.
+        // Ask macOS for a private staging directory on the destination volume.
+        let manager = FileManager.default
         do {
-            try data.write(to: url, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            let directory = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                            appropriateFor: url, create: true)
+            defer { try? manager.removeItem(at: directory) }
+            let staged = directory.appendingPathComponent(UUID().uuidString)
+            let fd = staged.withUnsafeFileSystemRepresentation { path in
+                guard let path else { return Int32(-1) }
+                return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            }
+            guard fd >= 0 else { throw SnippetTransferError.writeFailed }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            var attributes = stat()
+            guard fchmod(fd, 0o600) == 0, fstat(fd, &attributes) == 0,
+                  attributes.st_mode & 0o777 == 0o600 else { throw SnippetTransferError.writeFailed }
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+            try handle.close()
+            // Rename keeps the staged inode and its permissions. A failed
+            // commit leaves any previous export untouched.
+            let result = staged.withUnsafeFileSystemRepresentation { source in
+                url.withUnsafeFileSystemRepresentation { destination in
+                    guard let source, let destination else { return Int32(-1) }
+                    return Darwin.rename(source, destination)
+                }
+            }
+            guard result == 0 else { throw SnippetTransferError.writeFailed }
         } catch {
             throw SnippetTransferError.writeFailed
         }

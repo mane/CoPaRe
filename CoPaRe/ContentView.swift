@@ -118,7 +118,7 @@ struct ContentView: View {
                 .disabled(manager.isLocked || manager.isVaultTransitioning)
 
                 Button("Clear Unpinned", role: .destructive) {
-                    manager.clearHistory(keepPinned: true)
+                    manager.clearUnpinnedHistory()
                 }
                 .disabled(manager.isLocked || manager.isVaultTransitioning)
             }
@@ -147,6 +147,32 @@ struct ContentView: View {
             )
         ) {
             qrCodeSheet
+        }
+        .sheet(item: $manager.pendingWebSearch) { request in
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Search Google?").font(.title2.bold())
+                Text("Your browser will send this text to Google.")
+                ScrollView {
+                    Text(verbatim: request.query)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .frame(height: 140)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                HStack {
+                    Spacer()
+                    Button("Cancel") { manager.pendingWebSearch = nil }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Search Google") {
+                        if let url = manager.confirmedWebSearchURL(for: request) {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(24)
+            .frame(width: 440)
         }
         .sheet(isPresented: $isShowingSecurityOnboarding) {
             SecurityOnboardingView {
@@ -235,9 +261,11 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
             clearSelectedPayload()
+            manager.pendingWebSearch = nil
             qrCodeText = nil
         }
         .onDisappear {
+            manager.pendingWebSearch = nil
             clearSelectedPayload()
             qrCodeText = nil
         }
@@ -375,7 +403,7 @@ struct ContentView: View {
                                 onCopyCleanText: supportsPlainTextCopy(for: item) ? { manager.copyCleanText(item) } : nil,
                                 onCopyMarkdown: supportsMarkdownCopy(for: item) ? { manager.copyAsMarkdown(item) } : nil,
                                 onOpenURL: item.type == .url ? { manager.openURL(item) } : nil,
-                                onSearchWeb: supportsPlainTextCopy(for: item) ? { manager.searchWeb(for: item) } : nil,
+                                onSearchWeb: manager.canSearchWeb(item) ? { manager.requestWebSearch(for: item) } : nil,
                                 onShowQRCode: supportsPlainTextCopy(for: item) ? { qrCodeText = manager.qrCodeText(for: item) } : nil,
                                 onEditSnippet: item.isSnippet ? { openSnippetEditor(for: item, mode: .edit(item.id)) } : nil,
                                 onDuplicateSnippet: item.isSnippet ? { openSnippetEditor(for: item, mode: .duplicate(item.id)) } : nil,
@@ -605,8 +633,10 @@ struct ContentView: View {
                                             manager.copyAsMarkdown(item)
                                         }
                                     }
-                                    Button("Search Web") {
-                                        manager.searchWeb(for: item)
+                                    if manager.canSearchWeb(item) {
+                                        Button("Search Web…") {
+                                            manager.requestWebSearch(for: item)
+                                        }
                                     }
                                     Button("Show QR Code") {
                                         qrCodeText = manager.qrCodeText(for: item)

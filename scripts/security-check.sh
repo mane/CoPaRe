@@ -67,6 +67,16 @@ if printf '%s\n' "${ENT_DUMP}" | grep -Fq '"com.apple.security.get-task-allow" =
   exit 1
 fi
 
+if printf '%s\n' "${ENT_DUMP}" | grep -Fq '"com.apple.security.cs.disable-library-validation" => true'; then
+  echo "ERROR: library validation must stay enabled" >&2
+  exit 1
+fi
+
+if [[ ! -s "${APP_PATH}/Contents/Resources/Sodium-Licenses.txt" ]]; then
+  echo "ERROR: missing Sodium licensing notices" >&2
+  exit 1
+fi
+
 CODE_SIGN_DV="$(codesign -dv --verbose=4 "${APP_PATH}" 2>&1 || true)"
 if ! printf '%s\n' "${CODE_SIGN_DV}" | grep -Eq 'Runtime Version|flags=.*runtime'; then
   echo "WARNING: hardened runtime signal not detected in current signature metadata"
@@ -77,6 +87,18 @@ SPARKLE_AUTOUPDATE_PATH="${SPARKLE_FRAMEWORK_PATH}/Versions/B/Autoupdate"
 SPARKLE_INSTALLER_XPC_PATH="${SPARKLE_FRAMEWORK_PATH}/Versions/B/XPCServices/Installer.xpc"
 
 if [[ -d "${SPARKLE_FRAMEWORK_PATH}" ]]; then
+  info_plist="${APP_PATH}/Contents/Info.plist"
+  for setting in SURequireSignedFeed SURequireFeedBundleIdentifier SUVerifyUpdateBeforeExtraction; do
+    if [[ "$(plutil -extract "${setting}" raw "${info_plist}")" != "true" ]]; then
+      echo "ERROR: missing Sparkle protection ${setting}" >&2
+      exit 1
+    fi
+  done
+  if [[ "$(plutil -extract SUAllowsPackageUpdates raw "${info_plist}")" != "false" ||
+        "$(plutil -extract SUSignedFeedFailureExpirationInterval raw "${info_plist}")" != "0" ]]; then
+    echo "ERROR: Sparkle must reject installer packages and unsigned fallback feeds" >&2
+    exit 1
+  fi
   for helper_path in "${SPARKLE_AUTOUPDATE_PATH}" "${SPARKLE_INSTALLER_XPC_PATH}"; do
     if [[ ! -e "${helper_path}" ]]; then
       echo "ERROR: expected Sparkle helper missing at ${helper_path}" >&2
@@ -90,6 +112,14 @@ if [[ -d "${SPARKLE_FRAMEWORK_PATH}" ]]; then
   done
 
   if [[ "${BUILT_LOCALLY}" != "1" ]]; then
+    expected_app_id="6246LWZM9N.io.copare.app"
+    if [[ ! -s "${APP_PATH}/Contents/embedded.provisionprofile" ||
+          "$(plutil -extract 'com\.apple\.application-identifier' raw "${ENT_TMP}")" != "${expected_app_id}" ||
+          "$(plutil -extract keychain-access-groups.0 raw "${ENT_TMP}")" != "${expected_app_id}" ]] ||
+          plutil -extract keychain-access-groups.1 raw "${ENT_TMP}" >/dev/null 2>&1; then
+      echo "ERROR: expected a Developer ID profile and only CoPaRe's private Keychain group" >&2
+      exit 1
+    fi
     AUTOUPDATE_SIGN_DV="$(codesign -dv --verbose=4 "${SPARKLE_AUTOUPDATE_PATH}" 2>&1 || true)"
     if ! printf '%s\n' "${AUTOUPDATE_SIGN_DV}" | grep -Fq 'Authority=Developer ID Application:'; then
       echo "ERROR: Autoupdate is not signed with a Developer ID Application certificate" >&2

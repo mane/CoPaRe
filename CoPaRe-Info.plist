@@ -24,8 +24,6 @@
     <string>public.app-category.productivity</string>
     <key>LSUIElement</key>
     <true/>
-    <key>ITSAppUsesNonExemptEncryption</key>
-    <false/>
     <key>NSHumanReadableCopyright</key>
     <string>© 2026 Eddy Boscolo</string>
     <key>SUAutomaticallyUpdate</key>
@@ -40,6 +38,12 @@
     <string>DvReLzEhGBRleOmTzRFaCcnegSPulI9gBZ3BMepjDz0=</string>
     <key>SURequireSignedFeed</key>
     <true/>
+    <key>SURequireFeedBundleIdentifier</key>
+    <true/>
+    <key>SUAllowsPackageUpdates</key>
+    <false/>
+    <key>SUSignedFeedFailureExpirationInterval</key>
+    <integer>0</integer>
     <key>SUVerifyUpdateBeforeExtraction</key>
     <true/>
 </dict>

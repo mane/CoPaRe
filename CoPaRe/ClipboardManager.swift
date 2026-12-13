@@ -93,6 +93,12 @@ final class ClipboardManager: ObservableObject {
     @Published private(set) var items: [ClipboardHistoryItem] = [] {
         didSet { contentRevision += 1 }
     }
+    struct WebSearch: Identifiable {
+        let id: UUID
+        let query: String
+        fileprivate let digest: String
+    }
+    @Published var pendingWebSearch: WebSearch?
     @Published var searchText = ""
     @Published var activeFilter: ClipboardFilter = .all
     @Published var isMonitoringEnabled = true {
@@ -109,6 +115,7 @@ final class ClipboardManager: ObservableObject {
     @Published private(set) var privacyPauseUntil: Date?
     @Published private(set) var isVaultTransitioning = false {
         didSet {
+            if isVaultTransitioning { pendingWebSearch = nil }
             if !isVaultTransitioning, automaticLockPending {
                 automaticLockPending = false
                 lockAutomatically()
@@ -125,7 +132,15 @@ final class ClipboardManager: ObservableObject {
     private let captureService: ClipboardCaptureService
     private let startsAutomatically: Bool
     private let logger = Logger(subsystem: "io.copare.app", category: "lock")
-    private let lockSnapshotKeyLoader: (LAContext?) throws -> SymmetricKey
+    private let lockSnapshotKeyLoader: ((LAContext?) throws -> SymmetricKey)?
+    private let authenticateForAction: (LAContext, String) async throws -> Bool
+    @Published private(set) var isAuthorizing = false
+    private var allowsProtectedChange = false
+    private var isRecoveringLiveSession = false
+    // Last-resort quarantine if an item cannot be decoded for re-sealing.
+    // Its bodies stay session-encrypted and are never written to disk.
+    private var quarantinedItems: [ClipboardHistoryItem]?
+    private var emergencySnapshotKey: SymmetricKey?
     private let lockSnapshotKeyDeleter: () throws -> Void
     private let authenticateForUnlock: (LAContext) async throws -> Bool
     private let rotateSessionKey: () -> Void
@@ -146,7 +161,6 @@ final class ClipboardManager: ObservableObject {
     private var contentRevision = 0
     private var settingsGeneration = 0
     private var pendingSnippetDeletionIDs: Set<UUID> = []
-    private var disabledPersistenceCleanupFailed = false
     private var appliedLockProtectionEnabled: Bool
     private var appliedPersistenceEnabled: Bool
 
@@ -156,15 +170,12 @@ final class ClipboardManager: ObservableObject {
         checkpointStore: SnippetCheckpointStore = SnippetCheckpointStore(),
         captureService: ClipboardCaptureService? = nil,
         startsAutomatically: Bool = true,
-        lockSnapshotKeyLoader: @escaping (LAContext?) throws -> SymmetricKey = { context in
-            try KeychainKeyProvider(
-                service: "io.copare.app.lock-snapshot",
-                requiresUserPresence: true,
-                cacheInMemory: false
-            ).loadOrCreateKey(authenticationContext: context)
-        },
+        lockSnapshotKeyLoader: ((LAContext?) throws -> SymmetricKey)? = nil,
         lockSnapshotKeyDeleter: @escaping () throws -> Void = {
-            try KeychainKeyProvider(service: "io.copare.app.lock-snapshot", requiresUserPresence: true, cacheInMemory: false).deleteKey()
+            try KeychainKeyProvider(service: "io.copare.app.lock-snapshot", requiresUserPresence: true).deleteKey()
+        },
+        authenticateForAction: @escaping (LAContext, String) async throws -> Bool = { context, reason in
+            try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
         },
         authenticateForUnlock: @escaping (LAContext) async throws -> Bool = { context in
             var error: NSError?
@@ -181,10 +192,12 @@ final class ClipboardManager: ObservableObject {
         self.lockSnapshotKeyLoader = lockSnapshotKeyLoader
         self.lockSnapshotKeyDeleter = lockSnapshotKeyDeleter
         self.authenticateForUnlock = authenticateForUnlock
+        self.authenticateForAction = authenticateForAction
         self.rotateSessionKey = rotateSessionKey
         isLocked = settings.lockProtectionEnabled
         appliedLockProtectionEnabled = settings.lockProtectionEnabled
         appliedPersistenceEnabled = settings.persistHistory
+        savedSnippetsLoaded = !settings.persistHistory
 
         self.captureService.onCapture = { [weak self] capture in
             self?.handleCapture(capture)
@@ -198,6 +211,11 @@ final class ClipboardManager: ObservableObject {
             self?.mutateSecurityCounters { $0.excludedApplicationSkips += 1 }
         }
 
+        settings.canEditSecurity = { [weak self] in
+            guard let self else { return false }
+            return !self.isLocked && !self.isVaultTransitioning && !self.isAuthorizing
+        }
+        settings.canReduceProtection = { [weak self] in self?.allowsProtectedChange == true }
         settings.onChange = { [weak self] in
             self?.applySettingsChanges()
         }
@@ -207,7 +225,7 @@ final class ClipboardManager: ObservableObject {
             let autoLockService = AutoLockService(settings: settings) { [weak self] reason in
                 guard let self else { return }
                 // Authentication's own focus changes are not user inactivity.
-                guard reason == .system || !self.isUnlocking else { return }
+                guard reason != .focusLoss || (!self.isUnlocking && !self.isAuthorizing) else { return }
                 self.lockAutomatically()
             }
             self.autoLockService = autoLockService
@@ -333,8 +351,13 @@ final class ClipboardManager: ObservableObject {
         return true
     }
 
+    private func currentItem(matching item: ClipboardHistoryItem) -> ClipboardHistoryItem? {
+        guard let current = self.item(with: item.id), current.digest == item.digest else { return nil }
+        return current
+    }
+
     func copyAsPlainText(_ item: ClipboardHistoryItem) {
-        guard !isLocked, !isVaultTransitioning else {
+        guard let item = currentItem(matching: item) else {
             return
         }
 
@@ -348,8 +371,7 @@ final class ClipboardManager: ObservableObject {
     }
 
     func copyCleanText(_ item: ClipboardHistoryItem) {
-        guard !isLocked,
-              !isVaultTransitioning,
+        guard let item = currentItem(matching: item),
               let text = plainTextRepresentation(for: item)?.condensingWhitespace(),
               !text.isEmpty
         else {
@@ -366,8 +388,7 @@ final class ClipboardManager: ObservableObject {
     }
 
     func copyAsMarkdown(_ item: ClipboardHistoryItem) {
-        guard !isLocked,
-              !isVaultTransitioning,
+        guard let item = currentItem(matching: item),
               let markdown = markdownRepresentation(for: item)
         else {
             return
@@ -383,31 +404,42 @@ final class ClipboardManager: ObservableObject {
     }
 
     func openURL(_ item: ClipboardHistoryItem) {
-        guard !isLocked, !isVaultTransitioning, let url = urlRepresentation(for: item) else {
+        guard let item = currentItem(matching: item), let url = urlRepresentation(for: item) else {
             return
         }
         NSWorkspace.shared.open(url)
     }
 
-    func searchWeb(for item: ClipboardHistoryItem) {
-        guard !isLocked,
-              !isVaultTransitioning,
-              let query = plainTextRepresentation(for: item)?.previewSnippet(maxLength: 300),
-              !query.isEmpty
-        else {
-            return
-        }
+    func canSearchWeb(_ item: ClipboardHistoryItem) -> Bool {
+        !isLocked && !isVaultTransitioning && settings.securityPreset != .strict && item.allowsWebSearch
+    }
 
+    private func searchQuery(for item: ClipboardHistoryItem) -> String? {
+        guard canSearchWeb(item), let text = item.decryptedPayload()?.plainText,
+              ClipboardHistoryItem.allowsWebSearch(for: text) else { return nil }
+        return String(text.condensingWhitespace().prefix(300))
+    }
+
+    func requestWebSearch(for item: ClipboardHistoryItem) {
+        guard let current = self.item(with: item.id), current.digest == item.digest,
+              let query = searchQuery(for: current) else { return }
+        pendingWebSearch = WebSearch(id: current.id, query: query, digest: current.digest)
+    }
+
+    func confirmedWebSearchURL(for request: WebSearch) -> URL? {
+        defer { pendingWebSearch = nil }
+        guard let pending = pendingWebSearch, request.id == pending.id, request.digest == pending.digest,
+              let current = item(with: request.id), current.digest == request.digest,
+              let query = searchQuery(for: current), query == request.query else { return nil }
         var components = URLComponents(string: "https://www.google.com/search")
         components?.queryItems = [URLQueryItem(name: "q", value: query)]
-        guard let url = components?.url else {
-            return
-        }
-        NSWorkspace.shared.open(url)
+        let encoded = components?.percentEncodedQuery
+        components?.percentEncodedQuery = encoded?.replacingOccurrences(of: "+", with: "%2B")
+        return components?.url
     }
 
     func qrCodeText(for item: ClipboardHistoryItem) -> String? {
-        guard !isLocked, !isVaultTransitioning else {
+        guard let item = currentItem(matching: item) else {
             return nil
         }
 
@@ -418,11 +450,12 @@ final class ClipboardManager: ObservableObject {
     }
 
     func toggleMonitoring() {
+        guard !isLocked, !isVaultTransitioning else { return }
         isMonitoringEnabled.toggle()
     }
 
     func pauseCapture(for duration: TimeInterval) {
-        guard duration > 0 else {
+        guard !isLocked, !isVaultTransitioning, duration > 0 else {
             return
         }
 
@@ -433,6 +466,7 @@ final class ClipboardManager: ObservableObject {
     }
 
     func resumeCapture() {
+        guard !isLocked, !isVaultTransitioning else { return }
         privacyPauseUntil = nil
         privacyPauseTimer?.invalidate()
         privacyPauseTimer = nil
@@ -441,8 +475,8 @@ final class ClipboardManager: ObservableObject {
 
     @discardableResult
     func lock() async -> Bool {
-        securityEventGeneration += 1
-        return await lock(expectedSettingsGeneration: settingsGeneration)
+        // An established session already has its authenticated sealing key.
+        lockAutomatically()
     }
 
     /// Seals session data synchronously without prompting for authentication.
@@ -459,24 +493,32 @@ final class ClipboardManager: ObservableObject {
             automaticLockPending = true
             return false
         }
-        guard items.isEmpty || unlockedSnapshotKey != nil,
-              let snapshot = prepareLockedSnapshot(availableKeyOnly: true) else {
-            reportLockFailure("Automatic locking could not protect the session. Lock CoPaRe manually to retry.")
-            return false
-        }
-        guard checkpointPendingSnippetChanges() else { return false }
+        // A storage error must never keep the UI or the capture service open.
+        // On the main actor nothing can observe a partially restored session.
+        isLocked = true
+        pendingWebSearch = nil
+        syncCaptureServiceMonitoringState()
         persistTask?.cancel()
         persistTask = nil
         _ = nextVaultOperationGeneration()
-        lockedSnapshotEnvelope = snapshot.envelope
+        isRecoveringLiveSession = true
+        let checkpointSaved = checkpointPendingSnippetChanges()
+        let snapshot = prepareLockedSnapshot()
+        if let snapshot {
+            lockedSnapshotEnvelope = snapshot.envelope
+            rotateSessionKey()
+        } else {
+            // Keep custody of any undamaged encrypted bodies until the next
+            // successful system authentication. Never publish them while locked.
+            quarantinedItems = items
+            reportLockFailure("CoPaRe locked. Session data could not be re-encrypted. Unlock before quitting to recover it.")
+        }
         items = []
         searchText = ""
         unlockedSnapshotKey = nil
-        unlockedAuthenticationContext?.invalidate()
-        unlockedAuthenticationContext = nil
-        rotateSessionKey()
-        isLocked = true
-        syncCaptureServiceMonitoringState()
+        if !checkpointSaved {
+            reportLockFailure("CoPaRe locked. Pending edits could not be saved to disk. Unlock and retry before quitting.")
+        }
         return true
     }
 
@@ -518,7 +560,12 @@ final class ClipboardManager: ObservableObject {
         let deletionIDsToPersist = pendingSnippetDeletionIDs
         recordsToPersist.removeAll { deletionIDsToPersist.contains($0.id) }
 
-        guard let preparedSnapshot = prepareLockedSnapshot() else {
+        // Reuse a single authentication context for the initial snapshot and
+        // protected vault transaction. Discard it as soon as the attempt ends.
+        let activationContext = LAContext()
+        activationContext.localizedReason = "Enable protection for CoPaRe history and saved snippets"
+        defer { activationContext.invalidate() }
+        guard let preparedSnapshot = prepareLockedSnapshot(activationContext: activationContext) else {
             recordsToPersist.removeAll(keepingCapacity: false)
             reportLockFailure("Authentication was canceled or the lock key was unavailable. CoPaRe stayed unlocked.")
             return false
@@ -528,7 +575,7 @@ final class ClipboardManager: ObservableObject {
         if settings.persistHistory {
             let hasStoredSnippets = await snippetStore.hasSavedSnippets()
             if hasStoredSnippets {
-                guard let storedRecords = await snippetStore.loadSnippetRecords(authenticationContext: unlockedAuthenticationContext) else {
+                guard let storedRecords = await snippetStore.loadSnippetRecords(authenticationContext: activationContext) else {
                     recordsToPersist.removeAll(keepingCapacity: false)
                     reportLockFailure("Saved snippets could not be opened. CoPaRe stayed unlocked.")
                     return false
@@ -558,7 +605,7 @@ final class ClipboardManager: ObservableObject {
                 recordsToPersist,
                 requireUserPresence: true,
                 generation: saveGeneration,
-                authenticationContext: unlockedAuthenticationContext
+                authenticationContext: activationContext
             )
             guard saved else {
                 recordsToPersist.removeAll(keepingCapacity: false)
@@ -583,6 +630,7 @@ final class ClipboardManager: ObservableObject {
 
         // Do not retain plaintext persistence records across the lock commit.
         recordsToPersist.removeAll(keepingCapacity: false)
+        isRecoveringLiveSession = true
         lockedSnapshotEnvelope = preparedSnapshot.envelope
         items = []
         searchText = ""
@@ -596,7 +644,7 @@ final class ClipboardManager: ObservableObject {
     }
 
     func unlock() async {
-        guard settings.lockProtectionEnabled, isLocked, !isVaultTransitioning, !isUnlocking else {
+        guard settings.lockProtectionEnabled, isLocked, !isVaultTransitioning, !isUnlocking, !isAuthorizing else {
             return
         }
 
@@ -619,6 +667,7 @@ final class ClipboardManager: ObservableObject {
                     return
                 }
 
+                lockFailureMessage = nil
                 unlockedAuthenticationContext = context
                 context.interactionNotAllowed = true
                 isLocked = false
@@ -692,24 +741,85 @@ final class ClipboardManager: ObservableObject {
         }
     }
 
-    func clearHistory(keepPinned: Bool) {
-        guard !isLocked, !isVaultTransitioning else {
-            return
-        }
-
-        if keepPinned {
-            items = items.filter { $0.isPinned || $0.isSnippet }
-            sortAndTrim()
-            if items.contains(where: \.isSnippet) {
-                scheduleSnippetPersist(immediately: true)
-            }
-        } else {
-            secureWipeEntireHistory()
-        }
+    func clearUnpinnedHistory() {
+        guard !isLocked, !isVaultTransitioning else { return }
+        items.removeAll { !$0.isPinned && !$0.isSnippet }
     }
 
-    func secureWipeEntireHistory() {
-        guard !isVaultTransitioning else {
+    // One fresh macOS challenge per sensitive action. Never share the session's
+    // LAContext or carry a successful response across a lock or settings change.
+    private func authorize(_ reason: String, allowLocked: Bool = false, destructive: Bool = false) async -> Bool {
+        guard !isVaultTransitioning, !isAuthorizing, !isUnlocking,
+              !Task.isCancelled, !isLocked || allowLocked else { return false }
+        let event = securityEventGeneration
+        let generation = settingsGeneration
+        isAuthorizing = true
+        defer { isAuthorizing = false }
+        if !settings.lockProtectionEnabled {
+            guard destructive else { return true }
+            let protectedVault = await snippetStore.requiresAuthenticationForDeletion()
+            guard !Task.isCancelled, event == securityEventGeneration, generation == settingsGeneration,
+                  !isVaultTransitioning, !isLocked || allowLocked else { return false }
+            guard protectedVault || checkpointStore.exists else { return true }
+        }
+        let context = LAContext()
+        activeAuthenticationContext = context
+        defer {
+            activeAuthenticationContext = nil
+            context.invalidate()
+        }
+        let ok = (try? await authenticateForAction(context, reason)) == true
+        // Focus changes caused by the system prompt are ignored above. If the
+        // user actually left CoPaRe, protect it as soon as the prompt returns.
+        if startsAutomatically, settings.lockProtectionEnabled, settings.lockOnSystemEvents, !NSApp.isActive {
+            lockAutomatically()
+            return false
+        }
+        return ok && !Task.isCancelled && event == securityEventGeneration
+            && generation == settingsGeneration && !isVaultTransitioning
+            && (allowLocked || !isLocked)
+            && (!startsAutomatically || !settings.lockOnSystemEvents || NSApp.isActive)
+    }
+
+    func disablePersistence() async {
+        guard settings.persistHistory,
+              await authorize("Delete saved snippets and their recovery file from this Mac", destructive: true) else { return }
+        allowsProtectedChange = true
+        settings.persistHistory = false
+        allowsProtectedChange = false
+        guard !settings.persistHistory else { return }
+        persistTask?.cancel()
+        persistTask = nil
+        isVaultTransitioning = true
+        syncCaptureServiceMonitoringState()
+        let generation = nextVaultOperationGeneration()
+        await performDisabledPersistenceCleanup(generation: generation)
+    }
+
+    func setLockProtection(_ enabled: Bool) async {
+        guard !isLocked, !isVaultTransitioning, !isAuthorizing, enabled != settings.lockProtectionEnabled else { return }
+        if !enabled {
+            guard await authorize("Turn off unlock protection for CoPaRe") else { return }
+        }
+        allowsProtectedChange = true
+        defer { allowsProtectedChange = false }
+        settings.lockProtectionEnabled = enabled
+    }
+
+    @discardableResult
+    func selectPreset(_ preset: SecurityPreset, completeOnboarding: Bool = false) async -> Bool {
+        guard !isLocked, !isVaultTransitioning, !isAuthorizing else { return false }
+        if preset == .balanced, settings.lockProtectionEnabled {
+            guard await authorize("Switch to Balanced and turn off unlock protection") else { return false }
+        }
+        allowsProtectedChange = true
+        defer { allowsProtectedChange = false }
+        settings.applySecurityPreset(preset, markOnboardingCompleted: completeOnboarding)
+        return true
+    }
+
+    func secureWipeEntireHistory() async {
+        guard await authorize("Permanently delete CoPaRe history, saved snippets and vault keys", allowLocked: true, destructive: true) else {
             return
         }
 
@@ -725,6 +835,11 @@ final class ClipboardManager: ObservableObject {
         persistTask = nil
         let generation = nextVaultOperationGeneration()
         lockedSnapshotEnvelope = nil
+        emergencySnapshotKey = nil
+        quarantinedItems = nil
+        isRecoveringLiveSession = false
+        lockFailureMessage = nil
+        searchText = ""
         rotateSessionKey()
         captureService.resetPasteboardBaseline()
         mutateSecurityCounters { $0.secureWipes += 1 }
@@ -732,47 +847,42 @@ final class ClipboardManager: ObservableObject {
         secureWipeFailed = false
         syncCaptureServiceMonitoringState()
 
-        Task { @MainActor [weak self] in
-            guard let self else {
-                return
+        defer {
+            self.isVaultTransitioning = false
+            if !self.isLocked {
+                self.refreshCapturedItemExpiryAndPrune()
             }
-            defer {
-                self.isVaultTransitioning = false
-                if !self.isLocked {
-                    self.refreshCapturedItemExpiryAndPrune()
-                }
-                self.syncCaptureServiceMonitoringState()
-            }
+            self.syncCaptureServiceMonitoringState()
+        }
 
-            var checkpointCleared = true
-            do {
-                try checkpointStore.clear()
-            } catch {
-                checkpointCleared = false
-            }
-            // Attempt crypto-shredding even if removing the ciphertext failed.
-            do { try lockSnapshotKeyDeleter() } catch { checkpointCleared = false }
-            let vaultCleared = await snippetStore.clearSnippetsFile(generation: generation)
-            let wipeSucceeded = checkpointCleared && vaultCleared
+        var checkpointCleared = true
+        do {
+            try checkpointStore.clear()
+        } catch {
+            checkpointCleared = false
+        }
+        // Attempt crypto-shredding even if removing the ciphertext failed.
+        do { try lockSnapshotKeyDeleter() } catch { checkpointCleared = false }
+        let vaultCleared = await snippetStore.clearSnippetsFile(generation: generation)
+        let wipeSucceeded = checkpointCleared && vaultCleared
+        guard generation == vaultOperationGeneration else {
+            return
+        }
+        if wipeSucceeded {
+            secureWipeMessage = "Secure wipe completed. History and vault keys were removed."
+            secureWipeFailed = false
+            hasSavedSnippetsAvailable = false
+            savedSnippetsLoaded = true
+            pendingSnippetDeletionIDs.removeAll()
+        } else {
+            let stillHasSavedSnippets = await snippetStore.hasSavedSnippets()
             guard generation == vaultOperationGeneration else {
                 return
             }
-            if wipeSucceeded {
-                secureWipeMessage = "Secure wipe completed. History and vault keys were removed."
-                secureWipeFailed = false
-                hasSavedSnippetsAvailable = false
-                savedSnippetsLoaded = true
-                pendingSnippetDeletionIDs.removeAll()
-            } else {
-                let stillHasSavedSnippets = await snippetStore.hasSavedSnippets()
-                guard generation == vaultOperationGeneration else {
-                    return
-                }
-                hasSavedSnippetsAvailable = stillHasSavedSnippets || checkpointStore.exists
-                savedSnippetsLoaded = !stillHasSavedSnippets
-                secureWipeMessage = "Secure wipe could not remove all saved snippet data or vault keys (authentication may have been canceled). Run wipe again and approve the macOS prompt."
-                secureWipeFailed = true
-            }
+            hasSavedSnippetsAvailable = stillHasSavedSnippets || checkpointStore.exists
+            savedSnippetsLoaded = !hasSavedSnippetsAvailable
+            secureWipeMessage = "Secure wipe could not remove all saved snippet data or vault keys (authentication may have been canceled). Run wipe again and approve the macOS prompt."
+            secureWipeFailed = true
         }
     }
 
@@ -806,7 +916,12 @@ final class ClipboardManager: ObservableObject {
         return true
     }
 
-    func exportSnippets(to url: URL) throws {
+    func exportSnippets(to url: URL) async throws {
+        try validateTransferAvailability()
+        let generation = vaultOperationGeneration
+        let revision = contentRevision
+        guard await authorize("Export loaded snippets as readable text") else { throw CancellationError() }
+        try validateTransferState(generation: generation, revision: revision)
         // No suspension between plaintext access and the atomic commit.
         try SnippetTransfer.write(makeSnippetTransferDocument(), to: url)
     }
@@ -1004,12 +1119,13 @@ final class ClipboardManager: ObservableObject {
             origin: .snippet,
             captureCount: 1,
             sourceBundleIdentifier: nil,
+            allowsWebSearch: ClipboardHistoryItem.allowsWebSearch(for: normalizedBody),
             tags: normalizedTags
         )
     }
 
     func revealFiles(of item: ClipboardHistoryItem) {
-        guard !isLocked, !isVaultTransitioning else {
+        guard let item = currentItem(matching: item) else {
             return
         }
 
@@ -1034,6 +1150,7 @@ final class ClipboardManager: ObservableObject {
         guard let stored = await snippetStore.loadSnippets(authenticationContext: unlockedAuthenticationContext) else {
             return
         }
+        let requiresMigration = await snippetStore.requiresMigration
         guard generation == vaultOperationGeneration,
               !isLocked,
               !isVaultTransitioning,
@@ -1051,7 +1168,7 @@ final class ClipboardManager: ObservableObject {
         sortAndTrim()
         hasSavedSnippetsAvailable = !mergedSnippets.isEmpty
         savedSnippetsLoaded = true
-        if !pendingSnippetDeletionIDs.isEmpty {
+        if requiresMigration || !pendingSnippetDeletionIDs.isEmpty {
             scheduleSnippetPersist(immediately: true)
         }
     }
@@ -1095,7 +1212,8 @@ final class ClipboardManager: ObservableObject {
             byteSize: capture.byteSize,
             origin: .captured,
             captureCount: 1,
-            sourceBundleIdentifier: capture.sourceBundleIdentifier
+            sourceBundleIdentifier: capture.sourceBundleIdentifier,
+            allowsWebSearch: ClipboardHistoryItem.allowsWebSearch(for: capture.preview)
         )
 
         items.insert(item, at: 0)
@@ -1103,6 +1221,7 @@ final class ClipboardManager: ObservableObject {
     }
 
     private func applySettingsChanges() {
+        pendingWebSearch = nil
         settingsGeneration += 1
         let expectedSettingsGeneration = settingsGeneration
         let lockProtectionChanged = settings.lockProtectionEnabled != appliedLockProtectionEnabled
@@ -1126,12 +1245,10 @@ final class ClipboardManager: ObservableObject {
             }
         }
 
-        if !settings.persistHistory {
-            if persistenceChanged || disabledPersistenceCleanupFailed {
-                scheduleDisabledPersistenceCleanup()
-            }
-        } else {
-            disabledPersistenceCleanupFailed = false
+        // Merge with any previously stored snippets before the first write.
+        // This also covers a reset of preferences or an incomplete cleanup.
+        if persistenceChanged, settings.persistHistory {
+            savedSnippetsLoaded = false
         }
 
         if settings.lockProtectionEnabled {
@@ -1149,11 +1266,13 @@ final class ClipboardManager: ObservableObject {
                         return
                     }
 
-                    if self.settings.securityPreset == .strict {
-                        self.settings.applySecurityPreset(.balanced)
-                    } else {
-                        self.settings.lockProtectionEnabled = false
-                    }
+                    // Preserve Strict's filters and short expiry even when the
+                    // first protected save could not be completed.
+                    self.appliedLockProtectionEnabled = false
+                    self.allowsProtectedChange = true
+                    self.settings.lockProtectionEnabled = false
+                    self.allowsProtectedChange = false
+                    self.reportLockFailure("Unlock protection could not be enabled. Other privacy settings were kept. Retry in Settings.")
                 }
                 return
             } else {
@@ -1168,6 +1287,11 @@ final class ClipboardManager: ObservableObject {
                 return
             }
 
+            if lockProtectionChanged, !settings.persistHistory {
+                unlockedSnapshotKey = nil
+                unlockedAuthenticationContext?.invalidate()
+                unlockedAuthenticationContext = nil
+            }
             if lockProtectionChanged, settings.persistHistory {
                 if !isVaultTransitioning {
                     Task { @MainActor [weak self] in
@@ -1238,29 +1362,16 @@ final class ClipboardManager: ObservableObject {
             }
             hasSavedSnippetsAvailable = hasSavedSnippets || checkpointStore.exists
             savedSnippetsLoaded = !hasSavedSnippetsAvailable
-        } else {
-            persistTask?.cancel()
-            persistTask = nil
-            let cleanupGeneration = nextVaultOperationGeneration()
-            await performDisabledPersistenceCleanup(generation: cleanupGeneration)
         }
-    }
-
-    private func scheduleDisabledPersistenceCleanup() {
-        guard !settings.persistHistory else {
-            return
-        }
-
-        persistTask?.cancel()
-        persistTask = nil
-        disabledPersistenceCleanupFailed = false
-        let cleanupGeneration = nextVaultOperationGeneration()
-        Task { @MainActor [weak self] in
-            await self?.performDisabledPersistenceCleanup(generation: cleanupGeneration)
-        }
+        // A preference alone never authorizes deleting a vault on launch.
     }
 
     private func performDisabledPersistenceCleanup(generation: Int) async {
+        defer {
+            isVaultTransitioning = false
+            syncCaptureServiceMonitoringState()
+        }
+        guard generation == vaultOperationGeneration, !settings.persistHistory else { return }
         var checkpointCleared = true
         do { try checkpointStore.clear() } catch { checkpointCleared = false }
         let vaultCleared = await snippetStore.clearSnippetsFile(generation: generation)
@@ -1273,7 +1384,6 @@ final class ClipboardManager: ObservableObject {
             hasSavedSnippetsAvailable = false
             savedSnippetsLoaded = true
             pendingSnippetDeletionIDs.removeAll()
-            disabledPersistenceCleanupFailed = false
             if lockFailureMessage?.hasPrefix("Saved snippet cleanup") == true {
                 lockFailureMessage = nil
             }
@@ -1286,10 +1396,9 @@ final class ClipboardManager: ObservableObject {
         }
 
         hasSavedSnippetsAvailable = stillHasSavedSnippets || checkpointStore.exists
-        savedSnippetsLoaded = !stillHasSavedSnippets
-        disabledPersistenceCleanupFailed = true
+        savedSnippetsLoaded = !hasSavedSnippetsAvailable
         reportLockFailure(
-            "Saved snippet cleanup was incomplete. Some vault data or keys may remain; toggle saving on and off again or relaunch, then approve the macOS authentication prompt."
+            "Saved snippet cleanup was incomplete. Some vault data or keys may remain; use Secure Wipe to retry after saving any snippets you need."
         )
     }
 
@@ -1475,7 +1584,7 @@ final class ClipboardManager: ObservableObject {
             var recordsToPersist = currentRecords.filter { !deletionIDsToPersist.contains($0.id) }
             var keepSavedSnippetsUnloaded = false
 
-            if self.hasSavedSnippetsAvailable, !self.savedSnippetsLoaded {
+            if !self.savedSnippetsLoaded {
                 guard let storedRecords = await self.snippetStore.loadSnippetRecords(authenticationContext: self.unlockedAuthenticationContext) else {
                     self.hasSavedSnippetsAvailable = true
                     self.savedSnippetsLoaded = false
@@ -1634,7 +1743,8 @@ final class ClipboardManager: ObservableObject {
             recordsToPersist,
             requireUserPresence: false,
             generation: saveGeneration,
-            authenticationContext: unlockedAuthenticationContext
+            authenticationContext: unlockedAuthenticationContext,
+            allowProtectionDowngrade: true
         )
         let hasRecords = !recordsToPersist.isEmpty
         recordsToPersist.removeAll(keepingCapacity: false)
@@ -1675,7 +1785,8 @@ final class ClipboardManager: ObservableObject {
             retainedRecords,
             requireUserPresence: false,
             generation: saveGeneration,
-            authenticationContext: unlockedAuthenticationContext
+            authenticationContext: unlockedAuthenticationContext,
+            allowProtectionDowngrade: true
         )
         if saved {
             pendingSnippetDeletionIDs.subtract(deletionIDsToPersist)
@@ -1707,7 +1818,7 @@ final class ClipboardManager: ObservableObject {
     }
 
     private func reportLockFailure(_ message: String) {
-        logger.error("\(message, privacy: .public)")
+        logger.error("\(message, privacy: .private)")
         lockFailureMessage = message
     }
 
@@ -1824,7 +1935,7 @@ final class ClipboardManager: ObservableObject {
             && privacyPauseUntil == nil
     }
 
-    private func prepareLockedSnapshot(availableKeyOnly: Bool = false) -> PreparedLockedSnapshot? {
+    private func prepareLockedSnapshot(activationContext: LAContext? = nil) -> PreparedLockedSnapshot? {
         guard !items.isEmpty else {
             return .empty
         }
@@ -1861,7 +1972,7 @@ final class ClipboardManager: ObservableObject {
         }
 
         let snapshot = LockedClipboardSnapshot(
-            version: 1,
+            version: 2,
             lockedAt: Date(),
             items: snapshotItems
         )
@@ -1870,13 +1981,16 @@ final class ClipboardManager: ObservableObject {
         do {
             if let unlockedSnapshotKey {
                 encryptionKey = unlockedSnapshotKey
-            } else if availableKeyOnly {
-                return nil
+            } else if activationContext == nil {
+                // Even if no Keychain key is available, remove all readable
+                // previews from live state. This key is for RAM recovery only.
+                encryptionKey = SymmetricKey(size: .bits256)
+                emergencySnapshotKey = encryptionKey
             } else {
-                encryptionKey = try lockSnapshotKeyLoader(nil)
+                encryptionKey = try snapshotRoot(context: activationContext, existing: checkpointStore.exists)
             }
         } catch {
-            logger.error("Unable to load lock snapshot key: \(String(describing: error), privacy: .public)")
+            logger.error("Unable to load lock snapshot key: \(String(describing: error), privacy: .private)")
             return nil
         }
 
@@ -1892,7 +2006,9 @@ final class ClipboardManager: ObservableObject {
         using key: SymmetricKey
     ) throws -> LockedClipboardEnvelope {
         let data = try JSONEncoder().encode(snapshot)
-        let sealed = try AES.GCM.seal(data, using: key)
+        let nonce = AES.GCM.Nonce()
+        let sealed = try AES.GCM.seal(data, using: LockKeyDerivation.snapshotKey(from: key, nonce: nonce),
+                                      nonce: nonce, authenticating: LockKeyDerivation.snapshotMetadata)
 
         return LockedClipboardEnvelope(
             nonce: sealed.nonce.withUnsafeBytes { Data($0) },
@@ -1901,13 +2017,27 @@ final class ClipboardManager: ObservableObject {
         )
     }
 
+    private func snapshotRoot(context: LAContext?, existing: Bool) throws -> SymmetricKey {
+        if let lockSnapshotKeyLoader { return try lockSnapshotKeyLoader(context) }
+        let provider = KeychainKeyProvider(service: "io.copare.app.lock-snapshot", requiresUserPresence: true)
+        guard existing else { return try provider.loadOrCreateKey(authenticationContext: context) }
+        return try provider.loadExistingKey(authenticationContext: context, validating: { [self] candidate in
+            if emergencySnapshotKey == nil, let envelope = lockedSnapshotEnvelope {
+                return (try? decodeSnapshot(envelope, using: candidate)) != nil
+            }
+            return (try? checkpointStore.load(using: candidate)) != nil
+        })
+    }
+
     private func restoreAfterUnlock(using context: LAContext) -> Bool {
         let persistentKey: SymmetricKey
 
         do {
-            persistentKey = try lockSnapshotKeyLoader(context)
+            let needsExistingKey = (lockedSnapshotEnvelope != nil && emergencySnapshotKey == nil)
+                || (!isRecoveringLiveSession && settings.persistHistory && checkpointStore.exists)
+            persistentKey = try snapshotRoot(context: context, existing: needsExistingKey)
         } catch {
-            logger.error("Unable to access lock snapshot key after unlock: \(String(describing: error), privacy: .public)")
+            reportLockFailure("The protected session key is unavailable or the recovery file could not be verified. Your files were kept.")
             return false
         }
 
@@ -1915,8 +2045,13 @@ final class ClipboardManager: ObservableObject {
         var recoveredDeletionIDs = pendingSnippetDeletionIDs
         var recoveredCheckpoint = false
         do {
-            restoredItems = try lockedSnapshotEnvelope.map { try openLockedSnapshot($0, using: persistentKey) } ?? []
-            if settings.persistHistory, let checkpoint = try checkpointStore.load(using: persistentKey) {
+            restoredItems = try lockedSnapshotEnvelope.map {
+                try openLockedSnapshot($0, using: emergencySnapshotKey ?? persistentKey)
+            } ?? quarantinedItems ?? []
+            // A live lock includes the latest changes and tombstones. A failed
+            // checkpoint write may have left an older file with the same IDs.
+            if !isRecoveringLiveSession, settings.persistHistory,
+               let checkpoint = try checkpointStore.load(using: persistentKey) {
                 recoveredDeletionIDs.formUnion(checkpoint.deletedIDs)
                 let recoveredIDs = Set(checkpoint.records.map(\.id))
                 restoredItems.removeAll { recoveredDeletionIDs.contains($0.id) || recoveredIDs.contains($0.id) }
@@ -1944,27 +2079,32 @@ final class ClipboardManager: ObservableObject {
         }
         refreshCapturedItemExpiryAndPrune()
         lockedSnapshotEnvelope = nil
+        emergencySnapshotKey = nil
+        quarantinedItems = nil
+        isRecoveringLiveSession = false
         unlockedSnapshotKey = persistentKey
         return true
     }
 
-    private func openLockedSnapshot(
-        _ envelope: LockedClipboardEnvelope,
-        using key: SymmetricKey
-    ) throws -> [ClipboardHistoryItem] {
+    private func decodeSnapshot(_ envelope: LockedClipboardEnvelope, using key: SymmetricKey) throws -> LockedClipboardSnapshot {
         let nonce = try AES.GCM.Nonce(data: envelope.nonce)
         let sealedBox = try AES.GCM.SealedBox(
             nonce: nonce,
             ciphertext: envelope.ciphertext,
             tag: envelope.tag
         )
-        let decryptedData = try AES.GCM.open(sealedBox, using: key)
+        let decryptedData = try AES.GCM.open(sealedBox, using: LockKeyDerivation.snapshotKey(from: key, nonce: nonce),
+                                             authenticating: LockKeyDerivation.snapshotMetadata)
         let snapshot = try JSONDecoder().decode(LockedClipboardSnapshot.self, from: decryptedData)
-        guard snapshot.version == 1 else {
+        guard snapshot.version == 2 else {
             throw CocoaError(.coderReadCorrupt)
         }
 
-        return try snapshot.items.map { item in
+        return snapshot
+    }
+
+    private func openLockedSnapshot(_ envelope: LockedClipboardEnvelope, using key: SymmetricKey) throws -> [ClipboardHistoryItem] {
+        try decodeSnapshot(envelope, using: key).items.map { item in
             let runtimePayload: EncryptedClipboardPayload?
             if let payload = item.payload {
                 runtimePayload = try EncryptedClipboardPayload.seal(payload)
@@ -1988,6 +2128,7 @@ final class ClipboardManager: ObservableObject {
                 origin: item.origin,
                 captureCount: item.captureCount,
                 sourceBundleIdentifier: item.sourceBundleIdentifier,
+                allowsWebSearch: ClipboardHistoryItem.allowsWebSearch(for: item.payload?.plainText),
                 tags: item.tags
             )
         }

@@ -1,8 +1,14 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import CoPaRe
 
+@Suite(.serialized)
 struct EncryptedSnippetBackupTests {
+    // Produced once by compiling the original EncryptedSnippetBackup and
+    // SnippetTransfer from tag v1.5.1. The source password used NFD.
+    private let legacyBackup = Data(#"{"cipher":"AES-256-GCM","format":"CoPaRe encrypted snippets","iterations":600000,"kdf":"PBKDF2-HMAC-SHA256","salt":"VD7EfEgWmDLG2/CskH4BzhYdY3HBvZHIbqO37ZsX9F8=","sealed":"ExQmZV4JKqqZXds9uZsS52anm/D1b5qxnG/3io3Fm5EX2nMDZm8Ods/TdX5YZZnOFOV/z4CnmiHptXKeevMgd0blZMYcF4Ne8epMm5W+CXE4r5bUNhcGaBf3bUe2tqwPLijsjaExfAWZWGPgSyox6UGzyzARxAHNIFlu54Ys/COoSc6eA9Jj+zs6Y0CHkonPa9/XCqB0IhZXvAnnphNnPDvMPT2TzjNhfQz7cQRqx3zyWUmGDQSIh9Gny/NkM7sqUku0Cjfi7+g1rAOi1hVK+/jOmZrwmhfQdxJ+/TlsjsMZ6eoYhTM1407DViNLUWNgR6YGZodwvhtSa6AiTcZNfP8fWa70VT6/uxd2Kz6O9BNCvJDaP9AjSLlxLfAnJqAK9KZLV/6FCAtsDweIEO+IxmxgsbDrHGbjT5uKOty/tOBZqqBAvVXp24aKjrG9bxuJ+XdWMkkibgA3CASCfMAJkUBp6dpoqgQYIPxd1i/trHUaM0ZLSGtsxPQ8704B","version":1}"#.utf8)
+    private let legacyPassword = "backup-cafe\u{301}-v1-🔑"
     private let password = "correct horse battery staple"
 
     private func document() -> SnippetTransferDocument {
@@ -50,32 +56,127 @@ struct EncryptedSnippetBackupTests {
         }
     }
 
-    @Test func metadataIsAuthenticatedAndKDFWorkIsBounded() throws {
-        let data = try EncryptedSnippetBackup.encrypt(document: document(), password: password)
-        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        json["iterations"] = EncryptedSnippetBackup.iterations + 1
-        let changedMetadata = try JSONSerialization.data(withJSONObject: json)
+    @Test func restoresReal151BackupWithOriginalOrEquivalentUnicodePassword() throws {
+        for spelling in [legacyPassword, "backup-café-v1-🔑"] {
+            let restored = try EncryptedSnippetBackup.decrypt(data: legacyBackup, password: spelling)
+            let item = try #require(restored.snippets.first)
+            #expect(restored.snippets.count == 1)
+            #expect(restored.exportedAt == Date(timeIntervalSince1970: 1_750_000_000))
+            #expect(item.title == "1.5.1 fixture")
+            #expect(item.body == "  portable content 🔐\nand newline  ")
+            #expect(item.tags == ["legacy", "test"])
+            #expect(item.pinned)
+        }
         #expect(throws: EncryptedSnippetBackupError.authenticationFailed) {
-            try EncryptedSnippetBackup.decrypt(data: changedMetadata, password: password)
-        }
-        for count in [0, EncryptedSnippetBackup.iterations - 1, EncryptedSnippetBackup.maximumIterations + 1, Int.max] {
-            json["iterations"] = count
-            let malicious = try JSONSerialization.data(withJSONObject: json)
-            #expect(throws: EncryptedSnippetBackupError.invalidBackup) {
-                try EncryptedSnippetBackup.decrypt(data: malicious, password: password)
-            }
-        }
-        json["iterations"] = EncryptedSnippetBackup.iterations
-        json["salt"] = Data([1, 2]).base64EncodedString()
-        let shortSalt = try JSONSerialization.data(withJSONObject: json)
-        #expect(throws: EncryptedSnippetBackupError.invalidBackup) {
-            try EncryptedSnippetBackup.decrypt(data: shortSalt, password: password)
+            try EncryptedSnippetBackup.decrypt(data: legacyBackup, password: "backup-cafe-v1-🔑")
         }
     }
 
+    @MainActor
+    @Test func legacyBackupCanBeReexportedAndRestoredWithoutChangingTheOriginal() async throws {
+        let source = try IsolatedClipboardFixture()
+        let original = source.directory.appendingPathComponent("legacy.encrypted.json")
+        try legacyBackup.write(to: original)
+        #expect(try await source.manager.importEncryptedSnippets(from: original, password: legacyPassword) == 1)
+
+        let upgraded = source.directory.appendingPathComponent("v2.encrypted.json")
+        let newPassword = try EncryptedSnippetBackup.generatePassword()
+        try await source.manager.exportEncryptedSnippets(to: upgraded, password: newPassword)
+        #expect(try Data(contentsOf: original) == legacyBackup)
+        let fields = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: upgraded)) as? [String: Any])
+        #expect(fields["version"] as? Int == 2)
+
+        let destination = try IsolatedClipboardFixture()
+        #expect(try await destination.manager.importEncryptedSnippets(from: upgraded, password: newPassword) == 1)
+        let restored = try #require(destination.manager.items.first)
+        #expect(restored.preview == "1.5.1 fixture")
+        #expect(restored.decryptedPayload()?.plainText == "  portable content 🔐\nand newline  ")
+        #expect(restored.tags == ["legacy", "test"])
+        #expect(restored.isPinned)
+        #expect(try await destination.manager.importEncryptedSnippets(from: original, password: legacyPassword) == 0)
+    }
+
+    @Test func legacyMetadataIsAuthenticatedAndWorkBounded() throws {
+        var json = try #require(JSONSerialization.jsonObject(with: legacyBackup) as? [String: Any])
+        json["iterations"] = 600_001
+        let changedMetadata = try JSONSerialization.data(withJSONObject: json)
+        #expect(throws: EncryptedSnippetBackupError.authenticationFailed) {
+            try EncryptedSnippetBackup.decrypt(data: changedMetadata, password: legacyPassword)
+        }
+        for count in [0, 599_999, 2_000_001, Int.max] {
+            json["iterations"] = count
+            let modified = try JSONSerialization.data(withJSONObject: json)
+            #expect(throws: EncryptedSnippetBackupError.invalidBackup) {
+                try EncryptedSnippetBackup.decrypt(data: modified, password: legacyPassword)
+            }
+        }
+    }
+
+    @Test func readsV2UsingIndependentArgon2idReferenceVector() throws {
+        // Reference implementation f57e61e, salt 0123456789abcdef,
+        // -id -v 13 -m 16 -p 1 -t 3 -l 32 -r, UTF-8 input without newline.
+        let key = SymmetricKey(data: Data([
+            0xb3, 0x95, 0x3e, 0x07, 0x60, 0x57, 0x79, 0xfd, 0x17, 0x55, 0x90, 0x52, 0x9e, 0xb3, 0xdf, 0xfb,
+            0x01, 0x73, 0xca, 0x59, 0x82, 0x6b, 0x6a, 0x74, 0x0a, 0xde, 0xdf, 0x13, 0xc1, 0x19, 0xa2, 0x13
+        ]))
+        let salt = Data("0123456789abcdef".utf8).base64EncodedString()
+        let aad = Data("CoPaRe encrypted snippets\n2\nArgon2id-v1.3\nAES-256-GCM\n3\n65536\n1\nNFC\n\(salt)".utf8)
+        let box = try AES.GCM.seal(SnippetTransfer.encode(document()), using: key, authenticating: aad)
+        let sealed = try #require(box.combined)
+        let fields: [String: Any] = [
+            "format": "CoPaRe encrypted snippets", "version": 2, "kdf": "Argon2id-v1.3", "cipher": "AES-256-GCM",
+            "iterations": 3, "memoryKiB": 65_536, "parallelism": 1, "normalization": "NFC",
+            "salt": salt, "sealed": sealed.base64EncodedString()
+        ]
+        let data = try JSONSerialization.data(withJSONObject: fields)
+        let restored = try EncryptedSnippetBackup.decrypt(data: data, password: "test-password-for-v2")
+        #expect(restored.snippets.first?.body == document().snippets.first?.body)
+    }
+
+    @Test func v2RejectsUntrustedCostsAndDowngrades() throws {
+        let data = try EncryptedSnippetBackup.encrypt(document: document(), password: password)
+        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(fields["version"] as? Int == 2)
+        #expect(fields["kdf"] as? String == "Argon2id-v1.3")
+        let mutations: [(String, Any)] = [
+            ("version", 1), ("kdf", "PBKDF2-HMAC-SHA256"), ("cipher", "AES-128-GCM"),
+            ("iterations", 0), ("iterations", Int.max), ("memoryKiB", Int.max), ("memoryKiB", 8),
+            ("parallelism", 0), ("normalization", "NFD"), ("salt", Data([1, 2]).base64EncodedString())
+        ]
+        for (field, value) in mutations {
+            var json = fields
+            json[field] = value
+            let modified = try JSONSerialization.data(withJSONObject: json)
+            #expect(throws: EncryptedSnippetBackupError.invalidBackup) {
+                try EncryptedSnippetBackup.decrypt(data: modified, password: password)
+            }
+        }
+    }
+
+    @Test func v2NormalizesAccentsButPreservesSpacesAndEmbeddedNull() throws {
+        let data = try EncryptedSnippetBackup.encrypt(document: document(), password: "  cafe\u{301}-passphrase\0🔐  ")
+        let restored = try EncryptedSnippetBackup.decrypt(data: data, password: "  café-passphrase\0🔐  ")
+        #expect(restored.snippets.first?.body == document().snippets.first?.body)
+        for different in ["café-passphrase\0🔐", "  café-passphrase\0other  "] {
+            #expect(throws: EncryptedSnippetBackupError.authenticationFailed) {
+                try EncryptedSnippetBackup.decrypt(data: data, password: different)
+            }
+        }
+    }
+
+    @Test func generatedPasswordIsPortableAndOpensItsBackup() throws {
+        let generated = try EncryptedSnippetBackup.generatePassword()
+        let another = try EncryptedSnippetBackup.generatePassword()
+        #expect(generated != another)
+        #expect(generated.split(separator: "-").map(\.count) == Array(repeating: 4, count: 7))
+        let data = try EncryptedSnippetBackup.encrypt(document: document(), password: generated)
+        let restored = try EncryptedSnippetBackup.decrypt(data: data, password: generated)
+        #expect(restored.snippets.first?.body == document().snippets.first?.body)
+    }
+
     @Test func unsupportedMalformedAndOversizedFilesAreRejected() throws {
-        let future = Data(#"{"format":"CoPaRe encrypted snippets","version":2}"#.utf8)
-        #expect(throws: EncryptedSnippetBackupError.unsupportedVersion(2)) {
+        let future = Data(#"{"format":"CoPaRe encrypted snippets","version":3}"#.utf8)
+        #expect(throws: EncryptedSnippetBackupError.unsupportedVersion(3)) {
             try EncryptedSnippetBackup.decrypt(data: future, password: password)
         }
         #expect(throws: EncryptedSnippetBackupError.invalidBackup) {

@@ -1,6 +1,33 @@
 import CryptoKit
 import Foundation
 
+/// A separate key for each record and purpose, even when one protected
+/// Keychain root authorizes both the in-memory lock and the recovery journal.
+/// The random 96-bit GCM nonce is also the public HKDF salt.
+nonisolated enum LockKeyDerivation {
+    static let snapshotMetadata = Data("CoPaRe locked session\n2".utf8)
+    static let checkpointMetadata = Data("CoPaRe pending user snippets\n2".utf8)
+
+    static func snapshotKey(from root: SymmetricKey, nonce: AES.GCM.Nonce) -> SymmetricKey {
+        derive(root, nonce: nonce, info: snapshotMetadata)
+    }
+
+    static func checkpointKey(from root: SymmetricKey, nonce: AES.GCM.Nonce) -> SymmetricKey {
+        derive(root, nonce: nonce, info: checkpointMetadata)
+    }
+
+    static func vaultKey(from root: SymmetricKey, nonce: AES.GCM.Nonce) -> SymmetricKey {
+        derive(root, nonce: nonce, info: Data("CoPaRe saved snippets\n2".utf8))
+    }
+
+    private static func derive(_ root: SymmetricKey, nonce: AES.GCM.Nonce, info: Data) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: root, salt: nonce.withUnsafeBytes { Data($0) },
+            info: info, outputByteCount: 32
+        )
+    }
+}
+
 nonisolated enum SnippetCheckpointError: LocalizedError, Equatable {
     case fileTooLarge
     case invalidCheckpoint
@@ -46,7 +73,7 @@ nonisolated struct SnippetCheckpointStore: Sendable {
     }
 
     static let maximumFileBytes = 64_000_000
-    private static let authenticatedMetadata = Data("CoPaRe pending user snippets\n1".utf8)
+    private static let legacyMetadata = Data("CoPaRe pending user snippets\n1".utf8)
     let fileURL: URL
 
     init(fileURL: URL? = nil) {
@@ -66,13 +93,18 @@ nonisolated struct SnippetCheckpointStore: Sendable {
             guard plaintext.count <= Self.maximumFileBytes else {
                 throw SnippetCheckpointError.fileTooLarge
             }
-            let sealedBox = try AES.GCM.seal(plaintext, using: key, authenticating: Self.authenticatedMetadata)
+            let nonce = AES.GCM.Nonce()
+            let checkpointKey = LockKeyDerivation.checkpointKey(from: key, nonce: nonce)
+            let sealedBox = try AES.GCM.seal(
+                plaintext, using: checkpointKey, nonce: nonce,
+                authenticating: LockKeyDerivation.checkpointMetadata
+            )
             guard let sealed = sealedBox.combined else {
                 throw SnippetCheckpointError.writeFailed
             }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.withoutEscapingSlashes]
-            let data = try encoder.encode(Envelope(version: 1, sealed: sealed))
+            let data = try encoder.encode(Envelope(version: 2, sealed: sealed))
             guard data.count <= Self.maximumFileBytes else {
                 throw SnippetCheckpointError.fileTooLarge
             }
@@ -81,8 +113,7 @@ nonisolated struct SnippetCheckpointStore: Sendable {
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700]
             )
-            try data.write(to: fileURL, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            try SnippetTransfer.writeData(data, to: fileURL)
         } catch let error as SnippetCheckpointError {
             throw error
         } catch {
@@ -105,7 +136,7 @@ nonisolated struct SnippetCheckpointStore: Sendable {
         do {
             let decoder = JSONDecoder()
             let header = try decoder.decode(Header.self, from: data)
-            guard header.version == 1 else {
+            guard header.version == 1 || header.version == 2 else {
                 throw SnippetCheckpointError.unsupportedVersion(header.version)
             }
             envelope = try decoder.decode(Envelope.self, from: data)
@@ -121,7 +152,14 @@ nonisolated struct SnippetCheckpointStore: Sendable {
         let plaintext: Data
         do {
             let sealed = try AES.GCM.SealedBox(combined: envelope.sealed)
-            plaintext = try AES.GCM.open(sealed, using: key, authenticating: Self.authenticatedMetadata)
+            if envelope.version == 1 {
+                plaintext = try AES.GCM.open(sealed, using: key, authenticating: Self.legacyMetadata)
+            } else {
+                let checkpointKey = LockKeyDerivation.checkpointKey(from: key, nonce: sealed.nonce)
+                plaintext = try AES.GCM.open(
+                    sealed, using: checkpointKey, authenticating: LockKeyDerivation.checkpointMetadata
+                )
+            }
         } catch {
             throw SnippetCheckpointError.authenticationFailed
         }
@@ -133,7 +171,6 @@ nonisolated struct SnippetCheckpointStore: Sendable {
     }
 
     func clear() throws {
-        guard exists else { return }
-        try FileManager.default.removeItem(at: fileURL)
+        try SnippetTransfer.removeFileIfPresent(at: fileURL)
     }
 }

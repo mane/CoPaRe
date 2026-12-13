@@ -1,3 +1,4 @@
+import Clibsodium
 import CommonCrypto
 import CryptoKit
 import Foundation
@@ -11,6 +12,8 @@ nonisolated enum EncryptedSnippetBackupError: LocalizedError, Equatable {
     case authenticationFailed
     case fileTooLarge
     case encryptionFailed
+    case keyDerivationFailed
+    case verificationFailed
 
     var errorDescription: String? {
         switch self {
@@ -26,6 +29,10 @@ nonisolated enum EncryptedSnippetBackupError: LocalizedError, Equatable {
             return "The password is incorrect or the backup has been modified or damaged."
         case .fileTooLarge:
             return "Encrypted backup files must be 14 MB or smaller, containing at most 10 MB of snippet data."
+        case .keyDerivationFailed:
+            return "The Mac could not allocate resources to protect this backup. Close other apps and try again."
+        case .verificationFailed:
+            return "The backup could not be verified. Keep your previous backup and try saving to a different location."
         case .encryptionFailed:
             return "The encrypted backup could not be created. Please try again."
         }
@@ -38,11 +45,19 @@ nonisolated enum EncryptedSnippetBackup {
     static let maximumFileBytes = 14_000_000
     static let minimumPasswordCharacters = 12
     static let maximumPasswordBytes = 4_096
-    static let iterations = 600_000
-    static let maximumIterations = 2_000_000
+    // Never tie the v1 read policy to the cost chosen for a new file.
+    private static let legacyIterations = 600_000...2_000_000
+    private static let legacyKDF = "PBKDF2-HMAC-SHA256"
+    // This profile is part of the v2 file format. Reject unknown profiles
+    // before allocating memory or starting the KDF, even for an untrusted file.
+    private static let version = 2
+    private static let iterations = 3
+    private static let memoryKiB = 65_536
+    private static let saltBytes = 16
+    private static let sodiumReady = sodium_init() >= 0
 
     private static let format = "CoPaRe encrypted snippets"
-    private static let kdf = "PBKDF2-HMAC-SHA256"
+    private static let kdf = "Argon2id-v1.3"
     private static let cipher = "AES-256-GCM"
 
     private struct Header: Decodable {
@@ -56,11 +71,19 @@ nonisolated enum EncryptedSnippetBackup {
         let kdf: String
         let cipher: String
         let iterations: Int
+        let memoryKiB: Int?
+        let parallelism: Int?
+        let normalization: String?
         let salt: Data
-        let sealed: Data
+        var sealed: Data
 
         var authenticatedMetadata: Data {
-            Data("\(format)\n\(version)\n\(kdf)\n\(cipher)\n\(iterations)\n\(salt.base64EncodedString())".utf8)
+            var fields = [format, String(version), kdf, cipher, String(iterations)]
+            if let memoryKiB, let parallelism, let normalization {
+                fields += [String(memoryKiB), String(parallelism), normalization]
+            }
+            fields.append(salt.base64EncodedString())
+            return Data(fields.joined(separator: "\n").utf8)
         }
     }
 
@@ -70,7 +93,7 @@ nonisolated enum EncryptedSnippetBackup {
     }
 
     struct DecryptionContext: Sendable {
-        fileprivate let key: SymmetricKey
+        fileprivate let candidateKeys: [SymmetricKey]
         fileprivate let envelope: Envelope
     }
 
@@ -78,24 +101,46 @@ nonisolated enum EncryptedSnippetBackup {
         try encrypt(document: document, using: prepareEncryption(password: password))
     }
 
+    /// Seven groups of four uniformly random base32 symbols give 140 random bits.
+    /// No clipboard, Keychain or preferences are involved.
+    static func generatePassword() throws -> String {
+        let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789".utf8)
+        var bytes = try randomBytes(count: 28)
+        defer { bytes.resetBytes(in: 0..<bytes.count) }
+        var result = [UInt8]()
+        result.reserveCapacity(34)
+        defer { result.withUnsafeMutableBytes { _ = memset_s($0.baseAddress!, $0.count, 0, $0.count) } }
+        for (index, byte) in bytes.enumerated() {
+            if index > 0 && index.isMultiple(of: 4) { result.append(45) }
+            result.append(alphabet[Int(byte & 31)])
+        }
+        return String(decoding: result, as: UTF8.self)
+    }
+
+    private static func randomBytes(count: Int) throws -> Data {
+        var bytes = Data(count: count)
+        let status = bytes.withUnsafeMutableBytes {
+            SecRandomCopyBytes(kSecRandomDefault, $0.count, $0.baseAddress!)
+        }
+        guard status == errSecSuccess else { throw EncryptedSnippetBackupError.encryptionFailed }
+        return bytes
+    }
+
     /// Only password derivation runs in the background. Callers can validate
     /// lock/wipe state before exposing snippet plaintext to the short final step.
     static func prepareEncryption(password: String) throws -> EncryptionContext {
+        try validatePasswordSize(password)
         guard password.count >= minimumPasswordCharacters else {
             throw EncryptedSnippetBackupError.passwordTooShort
         }
-        try validatePasswordSize(password)
         try Task.checkCancellation()
-        var salt = Data(count: 32)
-        let randomStatus = salt.withUnsafeMutableBytes { bytes in
-            SecRandomCopyBytes(kSecRandomDefault, bytes.count, bytes.baseAddress!)
-        }
-        guard randomStatus == errSecSuccess else {
-            throw EncryptedSnippetBackupError.encryptionFailed
-        }
-
-        let metadata = Envelope(format: format, version: 1, kdf: kdf, cipher: cipher, iterations: iterations, salt: salt, sealed: Data())
-        let key = try deriveKey(password: password, salt: salt, iterations: iterations)
+        let salt = try randomBytes(count: saltBytes)
+        let metadata = Envelope(
+            format: format, version: version, kdf: kdf, cipher: cipher,
+            iterations: iterations, memoryKiB: memoryKiB, parallelism: 1, normalization: "NFC",
+            salt: salt, sealed: Data()
+        )
+        let key = try deriveArgonKey(password: password, salt: salt)
         try Task.checkCancellation()
         return EncryptionContext(key: key, metadata: metadata)
     }
@@ -103,17 +148,22 @@ nonisolated enum EncryptedSnippetBackup {
     static func encrypt(document: SnippetTransferDocument, using context: EncryptionContext) throws -> Data {
         try Task.checkCancellation()
         let plaintext = try SnippetTransfer.encode(document)
-        let sealedBox = try AES.GCM.seal(plaintext, using: context.key, authenticating: context.metadata.authenticatedMetadata)
-        guard let sealed = sealedBox.combined else {
-            throw EncryptedSnippetBackupError.encryptionFailed
-        }
-        let envelope = Envelope(format: format, version: 1, kdf: kdf, cipher: cipher, iterations: iterations, salt: context.metadata.salt, sealed: sealed)
+        var envelope = context.metadata
+        let box = try AES.GCM.seal(plaintext, using: context.key, authenticating: envelope.authenticatedMetadata)
+        guard let sealed = box.combined else { throw EncryptedSnippetBackupError.encryptionFailed }
+        envelope.sealed = sealed
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(envelope)
-        guard data.count <= maximumFileBytes else {
-            throw EncryptedSnippetBackupError.fileTooLarge
+        guard data.count <= maximumFileBytes else { throw EncryptedSnippetBackupError.fileTooLarge }
+
+        // Check the serialized file with the same reader and key before replacing
+        // a user's existing backup. The KDF need not run again on the main actor.
+        let saved = try decodeEnvelope(data)
+        guard let verified = try? open(saved, key: context.key), verified == plaintext else {
+            throw EncryptedSnippetBackupError.verificationFailed
         }
+        try Task.checkCancellation()
         return data
     }
 
@@ -123,55 +173,78 @@ nonisolated enum EncryptedSnippetBackup {
 
     /// The context retains only ciphertext and its derived key, never plaintext.
     static func prepareDecryption(data: Data, password: String) throws -> DecryptionContext {
-        guard data.count <= maximumFileBytes else {
-            throw EncryptedSnippetBackupError.fileTooLarge
-        }
         try validatePasswordSize(password)
         try Task.checkCancellation()
-        let envelope: Envelope
-        do {
-            let decoder = JSONDecoder()
-            let header = try decoder.decode(Header.self, from: data)
-            guard header.format == format else {
+        let envelope = try decodeEnvelope(data)
+        let keys: [SymmetricKey]
+        if envelope.version == 1 {
+            // 1.5.x used raw UTF-8 but compared confirmation by canonical
+            // equivalence. Try the exact spelling first, then at most two
+            // distinct canonical forms for the common composed-accent case.
+            // Derive candidates off the main thread. Only open after the
+            // caller has rechecked authentication and the vault generation.
+            var spellings = [password]
+            for candidate in [password.precomposedStringWithCanonicalMapping,
+                              password.decomposedStringWithCanonicalMapping]
+            where candidate.utf8.count <= maximumPasswordBytes
+                && !spellings.contains(where: { $0.utf8.elementsEqual(candidate.utf8) }) {
+                spellings.append(candidate)
+            }
+            keys = try spellings.map { candidate in
+                try Task.checkCancellation()
+                return try deriveLegacyKey(password: candidate, salt: envelope.salt, iterations: envelope.iterations)
+            }
+        } else {
+            keys = [try deriveArgonKey(password: password, salt: envelope.salt)]
+        }
+        try Task.checkCancellation()
+        return DecryptionContext(candidateKeys: keys, envelope: envelope)
+    }
+
+    private static func decodeEnvelope(_ data: Data) throws -> Envelope {
+        guard data.count <= maximumFileBytes else { throw EncryptedSnippetBackupError.fileTooLarge }
+        let decoder = JSONDecoder()
+        guard let header = try? decoder.decode(Header.self, from: data), header.format == format else {
+            throw EncryptedSnippetBackupError.invalidBackup
+        }
+        guard header.version == 1 || header.version == version else {
+            throw EncryptedSnippetBackupError.unsupportedVersion(header.version)
+        }
+        guard let envelope = try? decoder.decode(Envelope.self, from: data),
+              envelope.version == header.version, envelope.format == header.format,
+              envelope.cipher == cipher,
+              (28...(SnippetTransfer.maximumFileBytes + 28)).contains(envelope.sealed.count) else {
+            throw EncryptedSnippetBackupError.invalidBackup
+        }
+        if envelope.version == 1 {
+            guard envelope.kdf == legacyKDF, legacyIterations.contains(envelope.iterations),
+                  envelope.salt.count == 32, envelope.memoryKiB == nil,
+                  envelope.parallelism == nil, envelope.normalization == nil else {
                 throw EncryptedSnippetBackupError.invalidBackup
             }
-            guard header.version == 1 else {
-                throw EncryptedSnippetBackupError.unsupportedVersion(header.version)
+        } else {
+            guard envelope.kdf == kdf, envelope.iterations == iterations,
+                  envelope.salt.count == saltBytes, envelope.memoryKiB == memoryKiB,
+                  envelope.parallelism == 1, envelope.normalization == "NFC" else {
+                throw EncryptedSnippetBackupError.invalidBackup
             }
-            envelope = try decoder.decode(Envelope.self, from: data)
-        } catch let error as EncryptedSnippetBackupError {
-            throw error
-        } catch {
-            throw EncryptedSnippetBackupError.invalidBackup
         }
+        return envelope
+    }
 
-        // Validate untrusted parameters before entering the deliberately expensive KDF.
-        guard envelope.kdf == kdf,
-              envelope.cipher == cipher,
-              (iterations...maximumIterations).contains(envelope.iterations),
-              envelope.salt.count == 32,
-              envelope.sealed.count >= 28,
-              envelope.sealed.count <= SnippetTransfer.maximumFileBytes + 28
-        else {
-            throw EncryptedSnippetBackupError.invalidBackup
-        }
-
-        let key = try deriveKey(password: password, salt: envelope.salt, iterations: envelope.iterations)
-        try Task.checkCancellation()
-        return DecryptionContext(key: key, envelope: envelope)
+    private static func open(_ envelope: Envelope, key: SymmetricKey) throws -> Data {
+        let box = try AES.GCM.SealedBox(combined: envelope.sealed)
+        return try AES.GCM.open(box, using: key, authenticating: envelope.authenticatedMetadata)
     }
 
     static func decrypt(using context: DecryptionContext) throws -> SnippetTransferDocument {
-        try Task.checkCancellation()
-        let plaintext: Data
-        do {
-            let sealedBox = try AES.GCM.SealedBox(combined: context.envelope.sealed)
-            plaintext = try AES.GCM.open(sealedBox, using: context.key, authenticating: context.envelope.authenticatedMetadata)
-        } catch {
-            // Do not distinguish an incorrect password from authenticated-data corruption.
-            throw EncryptedSnippetBackupError.authenticationFailed
+        for key in context.candidateKeys {
+            try Task.checkCancellation()
+            if let plaintext = try? open(context.envelope, key: key) {
+                return try SnippetTransfer.decode(plaintext)
+            }
         }
-        return try SnippetTransfer.decode(plaintext)
+        throw EncryptedSnippetBackupError.authenticationFailed
     }
 
     static func read(from url: URL) throws -> Data {
@@ -186,7 +259,11 @@ nonisolated enum EncryptedSnippetBackup {
         guard data.count <= maximumFileBytes else {
             throw EncryptedSnippetBackupError.fileTooLarge
         }
+        try Task.checkCancellation()
         try SnippetTransfer.writeData(data, to: url)
+        guard let bytes = try? read(from: url), bytes == data else {
+            throw EncryptedSnippetBackupError.verificationFailed
+        }
     }
 
     private static func validatePasswordSize(_ password: String) throws {
@@ -195,7 +272,35 @@ nonisolated enum EncryptedSnippetBackup {
         }
     }
 
-    private static func deriveKey(password: String, salt: Data, iterations: Int) throws -> SymmetricKey {
+    private static func deriveArgonKey(password: String, salt: Data) throws -> SymmetricKey {
+        guard sodiumReady, salt.count == crypto_pwhash_argon2id_saltbytes() else {
+            throw EncryptedSnippetBackupError.keyDerivationFailed
+        }
+        let normalized = password.precomposedStringWithCanonicalMapping
+        try validatePasswordSize(normalized)
+        var input = normalized.utf8CString
+        var output = [UInt8](repeating: 0, count: 32)
+        defer {
+            input.withUnsafeMutableBytes { _ = memset_s($0.baseAddress!, $0.count, 0, $0.count) }
+            output.withUnsafeMutableBytes { _ = memset_s($0.baseAddress!, $0.count, 0, $0.count) }
+        }
+        let status = input.withUnsafeBufferPointer { passwordBuffer in
+            salt.withUnsafeBytes { saltBuffer in
+                output.withUnsafeMutableBufferPointer { keyBuffer in
+                    crypto_pwhash_argon2id(
+                        keyBuffer.baseAddress!, UInt64(keyBuffer.count),
+                        passwordBuffer.baseAddress!, UInt64(passwordBuffer.count - 1),
+                        saltBuffer.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                        UInt64(iterations), memoryKiB * 1024, crypto_pwhash_argon2id_alg_argon2id13()
+                    )
+                }
+            }
+        }
+        guard status == 0 else { throw EncryptedSnippetBackupError.keyDerivationFailed }
+        return SymmetricKey(data: output)
+    }
+
+    private static func deriveLegacyKey(password: String, salt: Data, iterations: Int) throws -> SymmetricKey {
         var passwordBytes = Array(password.utf8)
         // A non-null buffer also accommodates an empty password during restore.
         let passwordLength = passwordBytes.count

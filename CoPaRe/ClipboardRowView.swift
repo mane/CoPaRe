@@ -126,7 +126,7 @@ struct ClipboardRowView: View {
                 Button("Open URL") { onOpenURL() }
             }
             if let onSearchWeb {
-                Button("Search Web") { onSearchWeb() }
+                Button("Search Web…") { onSearchWeb() }
             }
             if let onShowQRCode {
                 Button("Show QR Code") { onShowQRCode() }

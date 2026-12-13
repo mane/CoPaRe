@@ -22,6 +22,7 @@ final class IsolatedClipboardFixture {
 
     init(persistHistory: Bool = false, lockProtection: Bool = false,
          snapshotKeyDeleter: @escaping () throws -> Void = {},
+         authenticateForAction: @escaping (LAContext, String) async throws -> Bool = { _, _ in true },
          authenticateForUnlock: @escaping (LAContext) async throws -> Bool = { _ in true }) throws {
         let identifier = "io.copare.tests.\(UUID().uuidString)"
         suiteName = identifier
@@ -52,6 +53,7 @@ final class IsolatedClipboardFixture {
             startsAutomatically: false,
             lockSnapshotKeyLoader: { _ in snapshotKey },
             lockSnapshotKeyDeleter: snapshotKeyDeleter,
+            authenticateForAction: authenticateForAction,
             authenticateForUnlock: authenticateForUnlock,
             // Lock tests must not rotate another fixture's process-wide runtime key.
             // Snapshot AES-GCM encryption and authenticated restoration remain real.
@@ -73,6 +75,7 @@ final class InMemorySnippetKeys: @unchecked Sendable {
 
     private let lock = NSLock()
     private nonisolated(unsafe) var keyData: [String: SymmetricKey] = [:]
+    private nonisolated(unsafe) var legacyKeys: [String: SymmetricKey] = [:]
     private nonisolated(unsafe) var shouldFailDeletion = false
     private nonisolated(unsafe) var shouldFailLoading = false
     private nonisolated(unsafe) var accessedServices: [String] = []
@@ -81,6 +84,7 @@ final class InMemorySnippetKeys: @unchecked Sendable {
 
     nonisolated var operations: SnippetKeyOperations {
         SnippetKeyOperations(
+            read: { [self] service, _, _, location in try read(service, at: location) },
             loadOrCreate: { [self] service, _, _ in try load(service) },
             delete: { [self] service, _ in try delete(service) }
         )
@@ -89,7 +93,7 @@ final class InMemorySnippetKeys: @unchecked Sendable {
     nonisolated var keyCount: Int {
         lock.lock()
         defer { lock.unlock() }
-        return keyData.count
+        return keyData.count + legacyKeys.count
     }
 
     nonisolated var loadCount: Int {
@@ -110,6 +114,23 @@ final class InMemorySnippetKeys: @unchecked Sendable {
         shouldFailLoading = value
     }
 
+    nonisolated func install(_ key: SymmetricKey, for service: String, at location: KeychainKeyProvider.Location = .dataProtection) {
+        lock.lock()
+        defer { lock.unlock() }
+        switch location {
+        case .dataProtection: keyData[service] = key
+        case .legacy: legacyKeys[service] = key
+        }
+    }
+
+    nonisolated func read(_ service: String, at location: KeychainKeyProvider.Location) throws -> SymmetricKey? {
+        lock.lock()
+        defer { lock.unlock() }
+        accessedServices.append(service)
+        if shouldFailLoading { throw Failure.injected }
+        return location == .dataProtection ? keyData[service] : legacyKeys[service]
+    }
+
     private nonisolated func load(_ service: String) throws -> SymmetricKey {
         lock.lock()
         defer { lock.unlock() }
@@ -126,5 +147,6 @@ final class InMemorySnippetKeys: @unchecked Sendable {
         defer { lock.unlock() }
         if shouldFailDeletion { throw Failure.injected }
         keyData[service] = nil
+        legacyKeys[service] = nil
     }
 }

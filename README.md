@@ -12,13 +12,15 @@ It keeps captured clipboard history session-only, stores only explicitly saved t
 - Clear privacy posture: no telemetry, no analytics SDKs, no cloud sync by default
 - Production-ready distribution: signed, notarized manual-install build with Sparkle signed updates, plus a separate Mac App Store build flow
 
-## What's new in 1.5.1
+## What's new in 1.6.0
 
-- The menu bar history keeps a fixed width, even with long text or an empty history.
-- Previews and source-app names stay on one line, with a trailing ellipsis when needed.
-- Copy still returns the complete original content, including its line breaks.
+- CoPaRe locks and stops recording even if pending edits cannot be written. If you see a recovery warning, unlock and save before quitting.
+- Strict keeps copies made by CoPaRe on this Mac, skips copies with uncertain origins and turns off web search. Other presets show you the exact Google query before opening your browser.
+- A sensitive representation can block an entire copy. An interrupted or failed privacy scan discards the pending capture.
+- Encrypted backups support locally generated passwords and automatic verification. You can still restore backups created with CoPaRe 1.5.
+- Turning off persistence and exporting readable JSON now require confirmation. When unlock protection is enabled, macOS authenticates these actions and a full wipe.
 
-See [CHANGELOG.md](CHANGELOG.md) for the full release history.
+See the [1.6.0 validation report](docs/VALIDATION_1.6.0.md) for compatibility checks and the [changelog](CHANGELOG.md) for the full release history.
 
 ## Screenshots
 
@@ -88,7 +90,7 @@ Hosted unit tests use an inert app host and isolated fixtures with private paste
 
 ## Core features
 
-This list describes version 1.5.1. App Store availability follows Apple's review and may differ from the GitHub release.
+This list describes the 1.6.0 source tree. App Store availability follows Apple's review and may differ from the GitHub release.
 
 - Clipboard history for text, URLs, images, files, and folders
 - First-launch guided "How to" onboarding with key actions and security overview
@@ -137,8 +139,8 @@ CoPaRe uses practical hardening appropriate for a local clipboard manager:
 - Locking CoPaRe temporarily removes the live history from the normal in-memory path, encrypts a RAM-only lock snapshot, and pauses clipboard capture until unlock
 - The protected snapshot key and authenticated macOS authorization context are retained only during an unlocked session. Locking discards the cached key and invalidates that authorization; protected vault operations reuse it while unlocked without opening another authentication prompt
 - Optional snippet persistence stores only explicitly saved text snippets in an encrypted vault stored in the app support container with restrictive local file permissions
-- With persistence and unlock protection enabled, pending snippet changes and deletion markers also use an encrypted recovery file, so quitting while automatically locked does not discard them. This file never contains captured history and is removed after the normal vault save succeeds
-- Portable backups use password-derived AES-256-GCM encryption; the password is not saved and only encrypted backup bytes are written to disk
+- With persistence and unlock protection enabled, pending snippet changes and deletion markers also use an encrypted recovery file, which allows recovery after quitting while locked if the write succeeded. This file never contains captured history and is removed after the normal vault save succeeds
+- New portable backups use Argon2id and AES-256-GCM. CoPaRe saves only the encrypted file and verifies the bytes after writing
 - Search avoids indexing full text bodies in RAM; visible previews, tags and minimal file labels remain searchable, with source-app search also available in Quick Copy; likely secrets are auto-masked in previews
 - Protected pasteboard-type detection for concealed/password-manager clipboard content
 - No analytics or outbound telemetry code in the app source
@@ -174,15 +176,15 @@ Security limits, verification commands, and vulnerability reporting details are 
 | Unpinned history limit | Maximum number of non-pinned entries kept | 250 |
 | Per-App Exclusions | Newline-separated bundle identifiers that CoPaRe ignores during capture | Built-in password manager defaults |
 
-The Strict security preset enables unlock protection, sets inactivity locking to 1 minute, and clears CoPaRe copies from the system clipboard after 30 seconds. These settings remain individually editable.
+The Strict security preset enables unlock protection, sets inactivity locking to 1 minute, and clears CoPaRe copies from the system clipboard after 30 seconds. You can adjust the timers. While Strict is selected, copies made by CoPaRe use the local Mac pasteboard only and web search is disabled. Other applications control their own copies.
 
 ## Additional behavior
 
 - Snippets are explicitly saved text entries and are not subject to automatic TTL expiration. `Edit Snippet…`, `Duplicate Snippet…`, and `Save as Snippet…` open an editor where the title, body and tags can be reviewed before saving. Saving a captured item as a snippet leaves its original history entry intact.
 - The normal saved-snippets vault is not loaded automatically at startup; choose `Load Saved Snippets` to load it. Pending snippet changes in the encrypted recovery file are restored after authenticated unlock and merged into the existing vault; captured history is never recovered across app launches.
 - Both backup formats contain only loaded snippets. Settings provides `Load Saved Snippets` before export.
-- `Create Encrypted Backup…` requires a password of at least 12 characters. `Restore Encrypted Backup…` uses that password on any Mac and merges snippets, skipping duplicates; CoPaRe cannot recover a lost password. Encrypted files are limited to 14 MB and contain at most 10 MB of snippet data.
-- The separate JSON import/export actions transfer readable snippet titles, bodies and tags, with a 10 MB file limit.
+- `Create Encrypted Backup…` requires a password of at least 12 characters. `Restore Encrypted Backup…` accepts both the original v1 format and the new v2 format. Restoring merges loaded snippets and skips duplicates. Use 1.6 or later to open v2 files. Keep the original file and password when moving between Macs. CoPaRe cannot recover a lost password. Encrypted files are limited to 14 MB and contain at most 10 MB of snippet data.
+- JSON transfers readable snippet titles, bodies and tags with a 10 MB file limit. Confirm the warning before exporting. Use encrypted backups for private data.
 - Quick Copy keeps its search separate from the main window and never decrypts content for search. A successful copy or Escape returns focus to the previous app; selecting another app dismisses the panel. Unlocking from Quick Copy opens the main window for authentication.
 - Automatic locking uses local app input and documented workspace notifications. With locking on focus loss enabled, switching away after Quick Copy also locks CoPaRe. It does not monitor keyboard input in other applications.
 - System clipboard expiry applies only to content copied by CoPaRe and checks the pasteboard change count before clearing. History TTL, one-time copy, and secure wipe are separate controls; they do not themselves erase the system clipboard.

@@ -158,6 +158,15 @@ struct ClipboardHistoryItem: Identifiable, Hashable, Sendable {
     var captureCount: Int
     var sourceBundleIdentifier: String?
     var tags: [String]
+    let allowsWebSearch: Bool
+
+    nonisolated static func allowsWebSearch(for text: String?) -> Bool {
+        guard let text else { return false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("/"), !trimmed.hasPrefix("~/"),
+              !trimmed.lowercased().hasPrefix("file:") else { return false }
+        return !SensitiveContentDetector.shouldMaskPreview(text: trimmed)
+    }
 
     nonisolated var isPinned: Bool {
         pinnedAt != nil
@@ -183,6 +192,7 @@ struct ClipboardHistoryItem: Identifiable, Hashable, Sendable {
         origin: ClipboardItemOrigin = .captured,
         captureCount: Int = 1,
         sourceBundleIdentifier: String?,
+        allowsWebSearch: Bool = false,
         tags: [String] = []
     ) {
         self.id = id
@@ -201,6 +211,8 @@ struct ClipboardHistoryItem: Identifiable, Hashable, Sendable {
         self.captureCount = captureCount
         self.sourceBundleIdentifier = sourceBundleIdentifier
         self.tags = Self.normalizedTags(tags)
+        self.allowsWebSearch = allowsWebSearch && (type == .url || type == .text)
+            && !["Sensitive URL hidden", "Sensitive text hidden", "Sensitive snippet hidden"].contains(preview)
     }
 
     nonisolated func decryptedPayload() -> ClipboardItemPayload? {
@@ -289,7 +301,7 @@ private enum ClipboardPayloadProtector {
         )
         let decryptedData: Data
         if let keyService = encryptedPayload.keyService {
-            let key = try KeychainKeyProvider(service: keyService).loadOrCreateKey()
+            let key = try KeychainKeyProvider(service: keyService).loadExistingKey()
             decryptedData = try AES.GCM.open(sealedBox, using: key)
         } else {
             decryptedData = try AES.GCM.open(sealedBox, using: currentSessionKey())

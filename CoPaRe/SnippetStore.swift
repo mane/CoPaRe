@@ -4,24 +4,22 @@ import LocalAuthentication
 import OSLog
 
 /// Keeps vault encryption real while allowing isolated storage and key material in tests.
-struct SnippetKeyOperations: Sendable {
+nonisolated struct SnippetKeyOperations: Sendable {
+    let read: @Sendable (String, Bool, LAContext?, KeychainKeyProvider.Location) throws -> SymmetricKey?
     let loadOrCreate: @Sendable (String, Bool, LAContext?) throws -> SymmetricKey
     let delete: @Sendable (String, Bool) throws -> Void
 
-    nonisolated init(
-        loadOrCreate: @escaping @Sendable (String, Bool, LAContext?) throws -> SymmetricKey,
-        delete: @escaping @Sendable (String, Bool) throws -> Void
-    ) {
-        self.loadOrCreate = loadOrCreate
-        self.delete = delete
-    }
-
-    nonisolated static let keychain = SnippetKeyOperations(
-        loadOrCreate: { service, requiresUserPresence, context in
-            try KeychainKeyProvider(service: service, requiresUserPresence: requiresUserPresence).loadOrCreateKey(authenticationContext: context)
+    static let keychain = SnippetKeyOperations(
+        read: { service, protected, context, location in
+            try KeychainKeyProvider(service: service, requiresUserPresence: protected)
+                .readKey(at: location, authenticationContext: context)
         },
-        delete: { service, requiresUserPresence in
-            try KeychainKeyProvider(service: service, requiresUserPresence: requiresUserPresence).deleteKey()
+        loadOrCreate: { service, protected, context in
+            try KeychainKeyProvider(service: service, requiresUserPresence: protected)
+                .loadOrCreateKey(authenticationContext: context)
+        },
+        delete: { service, protected in
+            try KeychainKeyProvider(service: service, requiresUserPresence: protected).deleteKey()
         }
     )
 }
@@ -126,8 +124,28 @@ actor SnippetStore {
         }
     }
 
-    private static let snippetKeyService = "io.copare.app.snippets"
-    private static let protectedSnippetKeyService = "io.copare.app.snippets.protected"
+    // Keep old services separate until the replacement archive has been
+    // authenticated. Clearing a vault always attempts every generation.
+    private enum KeyService: String, CaseIterable {
+        case regularV1 = "io.copare.app.snippets"
+        case protectedV1 = "io.copare.app.snippets.protected"
+        case regular = "io.copare.app.snippets.v2"
+        case protected = "io.copare.app.snippets.protected.v2"
+
+        var requiresPresence: Bool { self == .protected || self == .protectedV1 }
+        var version: Int { self == .regularV1 || self == .protectedV1 ? 1 : 2 }
+    }
+
+    private struct OpenVault {
+        let records: [SnippetPersistenceRecord]
+        let service: KeyService
+        let key: SymmetricKey
+    }
+
+    private enum VaultError: Error { case invalidEnvelope, unavailableKey, verificationFailed }
+
+    nonisolated static let maximumFileBytes = 64_000_000
+    private(set) var requiresMigration = false
 
     private let fileManager: FileManager
     private let fileURL: URL
@@ -153,6 +171,17 @@ actor SnippetStore {
         fileManager.fileExists(atPath: fileURL.path)
     }
 
+    // A preference reset must not bypass authentication for a destructive action.
+    // Unknown or unreadable headers are treated as protected.
+    func requiresAuthenticationForDeletion() -> Bool {
+        guard hasSavedSnippets() else { return false }
+        guard let data = try? SnippetTransfer.readData(from: fileURL, maximumBytes: Self.maximumFileBytes),
+              let envelope = try? JSONDecoder().decode(Envelope.self, from: data),
+              let service = KeyService(rawValue: envelope.keyService ?? KeyService.regularV1.rawValue),
+              service.version == envelope.version else { return true }
+        return service.requiresPresence
+    }
+
     func loadSnippets(authenticationContext: LAContext? = nil) -> [ClipboardHistoryItem]? {
         guard let records = loadSnippetRecords(authenticationContext: authenticationContext) else {
             return nil
@@ -172,41 +201,67 @@ actor SnippetStore {
 
     func loadSnippetRecords(authenticationContext: LAContext? = nil) -> [SnippetPersistenceRecord]? {
         do {
-            guard fileManager.fileExists(atPath: fileURL.path) else {
-                return []
-            }
-
-            let storedData = try Data(contentsOf: fileURL)
-            guard let envelope = try? JSONDecoder().decode(Envelope.self, from: storedData) else {
-                logger.error("Rejected unencrypted or malformed legacy snippet store at \(self.fileURL.path, privacy: .public)")
-                return nil
-            }
-
-            guard envelope.version == 1 else {
-                logger.error("Rejected unsupported snippet store version \(envelope.version, privacy: .public)")
-                return nil
-            }
-
-            let nonce = try AES.GCM.Nonce(data: envelope.nonce)
-            let sealedBox = try AES.GCM.SealedBox(
-                nonce: nonce,
-                ciphertext: envelope.ciphertext,
-                tag: envelope.tag
-            )
-            let keyService = envelope.keyService ?? Self.snippetKeyService
-            guard keyService == Self.snippetKeyService || keyService == Self.protectedSnippetKeyService else {
-                logger.error("Rejected snippet store with an unknown key service")
-                return nil
-            }
-            let key = try keyOperations.loadOrCreate(keyService, keyService == Self.protectedSnippetKeyService, authenticationContext)
-            let decryptedData = try AES.GCM.open(sealedBox, using: key)
-            let snippets = try JSONDecoder().decode([PersistedSnippet].self, from: decryptedData)
-
-            return snippets.map(\.record)
+            let vault = try openVault(authenticationContext: authenticationContext)
+            requiresMigration = vault?.service.version == 1
+            return vault?.records ?? []
         } catch {
-            logger.error("Failed to load snippets: \(error.localizedDescription, privacy: .public)")
+            logger.error("Could not authenticate or decode the saved snippet vault")
             return nil
         }
+    }
+
+    private func openVault(authenticationContext: LAContext?) throws -> OpenVault? {
+        guard fileManager.fileExists(atPath: fileURL.path) else { return nil }
+        let storedData = try SnippetTransfer.readData(from: fileURL, maximumBytes: Self.maximumFileBytes)
+        return try decodeVault(storedData) { service, location in
+            try keyOperations.read(service.rawValue, service.requiresPresence, authenticationContext, location)
+        }
+    }
+
+    private func decodeVault(
+        _ storedData: Data,
+        readKey: (KeyService, KeychainKeyProvider.Location) throws -> SymmetricKey?
+    ) throws -> OpenVault {
+        let envelope = try JSONDecoder().decode(Envelope.self, from: storedData)
+        let rawService = envelope.keyService ?? KeyService.regularV1.rawValue
+        guard let service = KeyService(rawValue: rawService),
+              service.version == envelope.version,
+              envelope.nonce.count == 12, envelope.tag.count == 16 else {
+            throw VaultError.invalidEnvelope
+        }
+
+        let box = try AES.GCM.SealedBox(
+            nonce: AES.GCM.Nonce(data: envelope.nonce),
+            ciphertext: envelope.ciphertext,
+            tag: envelope.tag
+        )
+        // Old installs can have two different keys if preferences were reset.
+        // Never mutate either store while trying to authenticate those files.
+        let locations: [KeychainKeyProvider.Location] = service.version == 1 ? [.dataProtection, .legacy] : [.dataProtection]
+        for location in locations {
+            guard let root = try readKey(service, location) else { continue }
+            let plaintext: Data
+            if service.version == 1 {
+                do {
+                    plaintext = try AES.GCM.open(box, using: root)
+                } catch CryptoKitError.authenticationFailure {
+                    continue
+                }
+            } else {
+                let metadata = Self.authenticatedMetadata(service: service, savedAt: envelope.savedAt)
+                let key = LockKeyDerivation.vaultKey(from: root, nonce: box.nonce)
+                plaintext = try AES.GCM.open(box, using: key, authenticating: metadata)
+            }
+            let snippets = try JSONDecoder().decode([PersistedSnippet].self, from: plaintext)
+            return OpenVault(records: snippets.map(\.record), service: service, key: root)
+        }
+        throw VaultError.unavailableKey
+    }
+
+    private static func authenticatedMetadata(service: KeyService, savedAt: Date) -> Data {
+        // The reference date's IEEE 754 bit pattern is independent of locale,
+        // time zone and the JSON encoder's numeric formatting choices.
+        Data("CoPaRe snippet vault\n2\nAES-256-GCM\n\(service.rawValue)\n\(savedAt.timeIntervalSinceReferenceDate.bitPattern)".utf8)
     }
 
     @discardableResult
@@ -214,46 +269,81 @@ actor SnippetStore {
         _ records: [SnippetPersistenceRecord],
         requireUserPresence: Bool,
         generation: Int,
-        authenticationContext: LAContext? = nil
+        authenticationContext: LAContext? = nil,
+        allowProtectionDowngrade: Bool = false
     ) -> Bool {
-        guard generation > operationGeneration else {
-            return false
-        }
+        guard generation > operationGeneration else { return false }
         operationGeneration = generation
 
         do {
             try ensureStorageDirectory()
-
-            let snippets = records.map(PersistedSnippet.init(record:))
-
-            if snippets.isEmpty {
-                try removeSnippetFileIfPresent()
-                let keysDeleted = deleteAllSnippetKeys()
-                if !keysDeleted {
-                    logger.error("Snippet key cleanup reported failures after removing empty snippet file")
-                }
-                return keysDeleted
+            // Never replace an existing vault when Keychain is unavailable or
+            // the stored bytes cannot be authenticated, even on an empty save.
+            let previous = try openVault(authenticationContext: authenticationContext)
+            // A reset of preferences must never silently remove protection
+            // from an already-protected vault.
+            guard previous?.service.requiresPresence != true || requireUserPresence || allowProtectionDowngrade else {
+                return false
+            }
+            if records.isEmpty {
+                try SnippetTransfer.removeFileIfPresent(at: fileURL)
+                requiresMigration = false
+                return deleteAllSnippetKeys()
             }
 
+            let service: KeyService = requireUserPresence ? .protected : .regular
+            let root: SymmetricKey
+            if let previous, previous.service == service {
+                root = previous.key
+            } else {
+                root = try keyOperations.loadOrCreate(service.rawValue, requireUserPresence, authenticationContext)
+            }
+            let snippets = records.map(PersistedSnippet.init(record:))
             let payload = try JSONEncoder().encode(snippets)
-            let keyService = snippetKeyService(for: requireUserPresence)
-            let key = try keyOperations.loadOrCreate(keyService, requireUserPresence, authenticationContext)
-            let sealed = try AES.GCM.seal(payload, using: key)
+            guard payload.count <= Self.maximumFileBytes else { throw SnippetTransferError.fileTooLarge }
+            let savedAt = Date()
+            let metadata = Self.authenticatedMetadata(service: service, savedAt: savedAt)
+            let nonce = AES.GCM.Nonce()
+            let key = LockKeyDerivation.vaultKey(from: root, nonce: nonce)
+            let sealed = try AES.GCM.seal(payload, using: key, nonce: nonce, authenticating: metadata)
             let envelope = Envelope(
-                version: 1,
-                keyService: keyService,
-                nonce: sealed.nonce.withUnsafeBytes { Data($0) },
+                version: 2,
+                keyService: service.rawValue,
+                nonce: nonce.withUnsafeBytes { Data($0) },
                 ciphertext: sealed.ciphertext,
                 tag: sealed.tag,
-                savedAt: Date()
+                savedAt: savedAt
             )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.withoutEscapingSlashes]
+            let data = try encoder.encode(envelope)
+            guard data.count <= Self.maximumFileBytes else { throw SnippetTransferError.fileTooLarge }
+            let migrating = previous.map { $0.service != service } ?? false
+            if migrating {
+                // The provider has already confirmed custody of the new root.
+                // Authenticate and decode the replacement *before* committing it.
+                // A second Keychain prompt after rename could leave the manager
+                // reporting an aborted migration despite the changed file.
+                let verified = try decodeVault(data) { _, _ in root }
+                guard verified.service == service, verified.records == snippets.map(\.record) else {
+                    throw VaultError.verificationFailed
+                }
+            }
+            try SnippetTransfer.writeData(data, to: fileURL)
+            requiresMigration = false
 
-            let data = try JSONEncoder().encode(envelope)
-            try data.write(to: fileURL, options: .atomic)
-            try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            if migrating {
+                // Only retire old Keychain candidates if the committed bytes
+                // match the archive we just authenticated. Preserve them on I/O
+                // errors without pretending an atomic write did not happen.
+                let committed = try? SnippetTransfer.readData(from: fileURL, maximumBytes: Self.maximumFileBytes)
+                if committed != data || !deleteAllSnippetKeys(except: service) {
+                    logger.error("Previous snippet key cleanup was incomplete after migration")
+                }
+            }
             return true
         } catch {
-            logger.error("Failed to save snippets: \(error.localizedDescription, privacy: .public)")
+            logger.error("Could not safely save the encrypted snippet vault")
             return false
         }
     }
@@ -268,15 +358,14 @@ actor SnippetStore {
         var succeeded = true
 
         do {
-            if fileManager.fileExists(atPath: fileURL.path) {
-                try fileManager.removeItem(at: fileURL)
-            }
+            try SnippetTransfer.removeFileIfPresent(at: fileURL)
         } catch {
-            logger.error("Failed to clear snippets file: \(error.localizedDescription, privacy: .public)")
+            logger.error("Failed to clear snippets file: \(error.localizedDescription, privacy: .private)")
             succeeded = false
         }
 
         let keysDeleted = deleteAllSnippetKeys()
+        requiresMigration = false
         return succeeded && keysDeleted
     }
 
@@ -311,6 +400,7 @@ actor SnippetStore {
             origin: .snippet,
             captureCount: 1,
             sourceBundleIdentifier: nil,
+            allowsWebSearch: ClipboardHistoryItem.allowsWebSearch(for: snippet.body),
             tags: snippet.tags
         )
     }
@@ -326,30 +416,22 @@ actor SnippetStore {
         }
     }
 
-    private func removeSnippetFileIfPresent() throws {
-        guard fileManager.fileExists(atPath: fileURL.path) else {
-            return
+    private func deleteAllSnippetKeys(except retained: KeyService? = nil) -> Bool {
+        var succeeded = true
+        for service in KeyService.allCases where service != retained {
+            if !deleteSnippetKeyIfPresent(service: service) {
+                succeeded = false
+            }
         }
-
-        try fileManager.removeItem(at: fileURL)
+        return succeeded
     }
 
-    private func snippetKeyService(for requireUserPresence: Bool) -> String {
-        requireUserPresence ? Self.protectedSnippetKeyService : Self.snippetKeyService
-    }
-
-    private func deleteAllSnippetKeys() -> Bool {
-        let regularDeleted = deleteSnippetKeyIfPresent(service: Self.snippetKeyService)
-        let protectedDeleted = deleteSnippetKeyIfPresent(service: Self.protectedSnippetKeyService)
-        return regularDeleted && protectedDeleted
-    }
-
-    private func deleteSnippetKeyIfPresent(service: String) -> Bool {
+    private func deleteSnippetKeyIfPresent(service: KeyService) -> Bool {
         do {
-            try keyOperations.delete(service, service == Self.protectedSnippetKeyService)
+            try keyOperations.delete(service.rawValue, service.requiresPresence)
             return true
         } catch {
-            logger.error("Failed to delete snippet encryption key for \(service, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            logger.error("Failed to delete snippet encryption key for \(service.rawValue, privacy: .private): \(error.localizedDescription, privacy: .private)")
             return false
         }
     }

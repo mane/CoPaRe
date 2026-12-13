@@ -11,7 +11,7 @@ struct SnippetTransferTests {
         source.manager.togglePin(itemID: original.id)
 
         let url = source.directory.appendingPathComponent("export.json")
-        try source.manager.exportSnippets(to: url)
+        try await source.manager.exportSnippets(to: url)
         let permissions = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
         #expect(permissions?.intValue == 0o600)
 
@@ -72,8 +72,8 @@ struct SnippetTransferTests {
         let url = fixture.directory.appendingPathComponent("existing.json")
         let original = Data("keep this file".utf8)
         try original.write(to: url)
-        #expect(throws: SnippetTransferError.emptyExport) {
-            try fixture.manager.exportSnippets(to: url)
+        await #expect(throws: SnippetTransferError.emptyExport) {
+            try await fixture.manager.exportSnippets(to: url)
         }
         #expect(try Data(contentsOf: url) == original)
     }

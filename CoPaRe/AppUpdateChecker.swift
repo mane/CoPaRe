@@ -8,6 +8,8 @@ import Sparkle
 #if APP_STORE
 @MainActor
 final class AppUpdateChecker: ObservableObject {
+    init(startUpdater: Bool = false) {}
+
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var automaticallyChecksForUpdates = false
     @Published private(set) var automaticallyDownloadsUpdates = false
@@ -51,11 +53,12 @@ final class AppUpdateChecker: NSObject, ObservableObject {
     private let updaterController: SPUStandardUpdaterController
     private var cancellables = Set<AnyCancellable>()
 
-    override init() {
-        let controller = SPUStandardUpdaterController(updaterDelegate: nil, userDriverDelegate: nil)
+    init(startUpdater: Bool = true) {
+        let controller = SPUStandardUpdaterController(startingUpdater: startUpdater, updaterDelegate: nil, userDriverDelegate: nil)
         self.updaterController = controller
         super.init()
 
+        guard startUpdater else { return }
         bind(to: controller.updater)
 
         if controller.updater.automaticallyChecksForUpdates {
@@ -141,8 +144,8 @@ final class AppUpdateChecker: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
 
-        if let previousFeedURL = updater.clearFeedURLFromUserDefaults() {
-            logger.info("Cleared legacy Sparkle feed URL override from user defaults: \(previousFeedURL.absoluteString, privacy: .public)")
+        if updater.clearFeedURLFromUserDefaults() != nil {
+            logger.info("Cleared legacy Sparkle feed URL override from user defaults")
         }
     }
 }
