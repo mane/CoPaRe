@@ -3,8 +3,8 @@
 ## Current Target
 
 - App: CoPaRe
-- Version: 1.6.0
-- Build: 23
+- Version: 1.7.0
+- Build: 24
 - Bundle ID: io.copare.app
 - Apple ID: 6771382344
 - Team ID: 6246LWZM9N
@@ -57,11 +57,7 @@ The upload only delivers a build. Wait for processing, select the build in the m
 
 ## What's New
 
-- CoPaRe locks and stops recording even if pending edits cannot be written. If you see a recovery warning, unlock and save before quitting.
-- Strict keeps copies made by CoPaRe on this Mac, skips copies with uncertain origins and turns off web search. Other presets show you the exact Google query before opening your browser.
-- A sensitive representation can block an entire copy. An interrupted or failed privacy scan discards the pending capture.
-- Encrypted backups support locally generated passwords and automatic verification. You can still restore backups created with CoPaRe 1.5. Use 1.6 or later for new backups. Keep a backup made in 1.5 if you might return to that version.
-- Turning off persistence and exporting readable JSON now require confirmation. When unlock protection is enabled, macOS authenticates these actions and a full wipe.
+Use the [English release notes](RELEASE_NOTES_v1.7.0.md) for the Mac App Store. The [listing and review instructions](APP_STORE_METADATA_en-US.md) cover the optional recovery key and the password-only flow. The [validation record](../docs/VALIDATION_1.7.0.md) tracks compatibility with earlier releases.
 
 ## App Privacy And Encryption
 
@@ -72,26 +68,45 @@ The upload only delivers a build. Wait for processing, select the build in the m
 - Recognition and clipboard processing happen on the Mac.
 - Optional Search Web opens the user's default browser with selected text only after an explicit action.
 - Clipboard captures are session-only. Only explicitly saved snippets can persist in the encrypted vault or protected pending-change recovery file.
-Both variants use CryptoKit AES-256-GCM, HKDF-SHA256, Security and Keychain for local protection. CommonCrypto PBKDF2-HMAC-SHA256 remains available for reading v1 backups. New v2 backups use the statically linked Clibsodium product of swift-sodium 0.12.0 for Argon2id password derivation. No application server or user account is involved.
 
-The previous operating-system-only declaration no longer describes the dependencies. The 1.6 source omits the automatic exemption answer. Complete the [App Store Connect export compliance questionnaire](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) for the actual build and distribution territories. Supply any documentation requested by Apple before release.
+The Mac App Store app uses CryptoKit AES-256-GCM and HKDF-SHA-512, Security, the Keychain and LocalAuthentication. The v3 backup format wraps a fresh file key with a password-derived key and optionally a separate recovery key. Clibsodium from swift-sodium 0.12.0 supplies Argon2id for v2 and v3. CommonCrypto PBKDF2-HMAC-SHA-256 and HKDF-SHA-256 remain for older data. See the [cryptography inventory](../docs/CRYPTOGRAPHY.md).
+
+The build uses standard algorithms in addition to those provided by Apple. The source leaves the export compliance question open. Confirm availability and complete [Apple's encryption questionnaire](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) for the actual build. The GitHub updater and its signature verifier are excluded from this package.
 
 ## App Store Connect Release Steps
 
 1. Open the CoPaRe record for Apple ID `6771382344` and confirm bundle ID `io.copare.app`.
-2. Create macOS version `1.6.0` and apply the English metadata, What's New, and detailed review notes from `APP_STORE_METADATA_en-US.md`.
-3. Preserve existing review contact details, price, availability, category, and age-rating information unless Apple requires a specific update.
+2. Once the current version is [ready for distribution](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/), create macOS version `1.7.0` and apply the English metadata, What's New, and detailed review notes from `APP_STORE_METADATA_en-US.md`.
+3. Keep France excluded from App Store availability for 1.7.0. Preserve the remaining territories, review contact details, price, category, and age-rating information.
 4. Verify existing macOS screenshots remain accurate for the submitted interface and add current screenshots when needed.
-5. Upload the App Store build and wait until `1.6.0 (23)` finishes processing. Select that exact build for the new version.
+5. Check the upload in TestFlight and wait until `1.7.0 (24)` finishes processing. Select that exact build for the new version.
 6. Confirm App Privacy and encryption declarations match the implementation described above. Check any outstanding agreement or questionnaire requirements presented by Apple.
 7. Keep automatic release after approval selected. Add the version for review and complete the review submission.
 8. Record the resulting App Review status. A successful upload or submission is not yet a public App Store release; distribution starts after Apple approves and releases the version.
+
+## 1.7.0 build verification
+
+On 14 December 2026, Xcode 27.2 archived and exported CoPaRe `1.7.0 (24)` from the source at `42a8a95`. The app uses the Apple Distribution identity for team `6246LWZM9N`. Both architectures passed strict signature verification. The installer signature and embedded profile were checked. The application identifier and sandbox permissions match 1.6.0 (23).
+
+The local export at `build/app-store/export/CoPaRe.pkg` has SHA-256 `29f420cdbb064fd861383b812ed962a34cbb872d1de4b8c033799eba86519148`. The upload uses the same archive with automatic version and build number changes disabled. Xcode can sign and package the archive again during upload.
+
+## 1.7.0 upload
+
+On 14 December 2026 at 13:03 Europe/Rome, Xcode reported `Upload succeeded` and `EXPORT SUCCEEDED` for the archive above. Apple began processing the package. Check [TestFlight](https://appstoreconnect.apple.com/apps/6771382344/testflight) and the [App Review page](https://appstoreconnect.apple.com/apps/6771382344/distribution/reviewsubmissions) for processing and review status.
 
 ## 1.6.0 upload
 
 On 13 December 2026 the signed Mac App Store build passed archive and package checks. Xcode confirmed upload of 1.6.0 (23) and App Store Connect showed the build processing. The macOS version record retained the three screenshots and automatic release after approval. Its release notes, description and review instructions were updated. Processing completed, and build 23 was selected and saved in version 1.6.0.
 
-App Store Connect then showed **Missing Compliance**. The build includes third-party cryptographic code and CoPaRe is available in France. On the standard-algorithm path Apple requests the French encryption declaration approval form. See [Apple's requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/) and the [French declaration portal](https://demarche.numerique.gouv.fr/commencer/declaration-relative-a-un-moyen-de-cryptologie). Keep the existing territories. Submission to App Review remains pending.
+App Store Connect initially showed **Missing Compliance**. The build includes third-party cryptographic code, and France was included in App Store availability at the time. Apple requested the French encryption declaration on the standard-algorithm path.
+
+## Submission result for 1.6.0
+
+On 14 December 2026, France was removed from CoPaRe’s Mac App Store availability. App Store Connect confirmed `Not Available` for France and 174 available countries or regions, including Italy. The automatic availability setting for future App Store territories was left enabled.
+
+For build `1.6.0 (23)`, the saved answers identified standard algorithms in addition to those provided by Apple and no planned distribution on the French App Store. After reloading the version, **Missing Compliance** had cleared. Recheck [Apple’s encryption requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/) before adding France back or changing the encryption implementation.
+
+Apple confirmed `1 Item Submitted`. The [App Review submission](https://appstoreconnect.apple.com/apps/6771382344/distribution/reviewsubmissions/details/3fcbe990-fac3-41f1-b726-9ac5b55dfa4a) listed macOS `1.6.0 (23)` as its only item. Both the submission and the build showed `Waiting for Review`. Automatic release to all users immediately after approval remained selected. Approval and public release are pending.
 
 ## Previous Release Verification
 
