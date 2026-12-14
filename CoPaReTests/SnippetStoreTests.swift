@@ -243,6 +243,76 @@ struct SnippetStoreTests {
         #expect(await !f.store.requiresMigration)
     }
 
+    private func manager(
+        _ f: IsolatedClipboardFixture, readback: @escaping SnippetTransfer.StagedReader
+    ) -> ClipboardManager {
+        let key = f.snapshotKey
+        let store = SnippetStore(fileURL: f.fileURL, keyOperations: f.keys.operations, migrationReadback: readback)
+        return ClipboardManager(
+            settings: f.settings, snippetStore: store, checkpointStore: f.checkpointStore,
+            captureService: f.captureService, startsAutomatically: false,
+            lockSnapshotKeyLoader: { _ in key }, lockSnapshotKeyDeleter: {},
+            authenticateForAction: { _, _ in true }, authenticateForUnlock: { _ in true }, rotateSessionKey: {}
+        )
+    }
+
+    private func waitForSaveFailure(_ manager: ClipboardManager) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < deadline, manager.lockFailureMessage == nil || manager.isVaultTransitioning {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(manager.lockFailureMessage != nil)
+        try #require(!manager.isVaultTransitioning)
+    }
+
+    @Test func failedMigrationReadbackPreservesCheckpointAndTombstonesAcrossRestart() async throws {
+        let f = try IsolatedClipboardFixture(persistHistory: true, lockProtection: true)
+        let service = "io.copare.app.snippets.protected.v2"
+        let root = SymmetricKey(size: .bits256)
+        let removed = record()
+        let pending = record(body: "pending change")
+        let bytes = try v2Archive(removed, root: root, service: service)
+        try bytes.write(to: f.fileURL)
+        f.keys.install(root, for: service)
+        try f.checkpointStore.save(records: [pending], deletedIDs: [removed.id], using: f.snapshotKey)
+        let failing = manager(f) { _, _ in throw SnippetTransferError.readFailed }
+        await failing.unlock()
+        try await waitForSaveFailure(failing)
+        #expect(try Data(contentsOf: f.fileURL) == bytes)
+        #expect(try f.keys.read(service, at: .dataProtection) == root)
+        let recovery = try #require(try f.checkpointStore.load(using: f.snapshotKey))
+        #expect(recovery.records == [pending])
+        #expect(recovery.deletedIDs == [removed.id])
+
+        // The original fixture manager has never unlocked and reads only disk state.
+        await f.manager.unlock()
+        try await f.waitForVaultSave()
+        #expect(await f.store.loadSnippetRecords() == [pending])
+        #expect(try f.keys.read(service, at: .dataProtection) == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func mismatchedMigrationReadbackLeavesProtectionUnchanged(protected: Bool) async throws {
+        let f = try IsolatedClipboardFixture(persistHistory: true, lockProtection: protected)
+        let original = record()
+        try #require(await f.store.saveSnippets([original], requireUserPresence: protected, generation: 1))
+        let bytes = try Data(contentsOf: f.fileURL)
+        let failing = manager(f) { handle, size in
+            var data = try SnippetTransfer.readData(from: handle, maximumBytes: size)
+            guard !data.isEmpty else { throw SnippetTransferError.readFailed }
+            data[data.startIndex] ^= 1
+            return data
+        }
+        if protected { await failing.unlock() }
+        await failing.setLockProtection(!protected)
+        try await waitForSaveFailure(failing)
+        #expect(f.settings.lockProtectionEnabled == protected)
+        #expect(!failing.isLocked)
+        #expect(try Data(contentsOf: f.fileURL) == bytes)
+        #expect(await f.store.requiresAuthenticationForDeletion() == protected)
+        #expect(await f.store.loadSnippetRecords() == [original])
+    }
+
     @Test func secureWipeRemovesEveryVaultKeyGenerationAndProtectionClass() async throws {
         let f = try IsolatedClipboardFixture()
         for service in ["io.copare.app.snippets", "io.copare.app.snippets.protected"] {

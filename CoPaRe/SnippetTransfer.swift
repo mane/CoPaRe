@@ -66,24 +66,27 @@ nonisolated enum SnippetTransfer {
         do {
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
-
-            // Bound the read itself: a metadata size check alone can race a growing file.
-            var buffer = Data()
-            while let chunk = try handle.read(upToCount: min(64_000, maximumBytes + 1 - buffer.count)),
-                  !chunk.isEmpty
-            {
-                buffer.append(chunk)
-                guard buffer.count <= maximumBytes else {
-                    throw SnippetTransferError.fileTooLarge
-                }
-            }
-            return buffer
+            return try readData(from: handle, maximumBytes: maximumBytes)
         } catch let error as SnippetTransferError {
             throw error
         } catch {
             throw SnippetTransferError.readFailed
         }
 
+    }
+
+    // Bound the read itself: a metadata size check alone can race a growing file.
+    static func readData(from handle: FileHandle, maximumBytes: Int) throws -> Data {
+        var buffer = Data()
+        while let chunk = try handle.read(upToCount: min(64_000, maximumBytes + 1 - buffer.count)),
+              !chunk.isEmpty
+        {
+            buffer.append(chunk)
+            guard buffer.count <= maximumBytes else {
+                throw SnippetTransferError.fileTooLarge
+            }
+        }
+        return buffer
     }
 
     // A vault or checkpoint path must never trigger recursive directory removal.
@@ -139,7 +142,9 @@ nonisolated enum SnippetTransfer {
         }
     }
 
-    static func writeData(_ data: Data, to url: URL) throws {
+    typealias StagedReader = @Sendable (FileHandle, Int) throws -> Data
+
+    static func writeData(_ data: Data, to url: URL, verifyingWith readback: StagedReader? = nil) throws {
         guard url.isFileURL else { throw SnippetTransferError.writeFailed }
         // A sandbox save panel can authorize a single file, not its siblings.
         // Ask macOS for a private staging directory on the destination volume.
@@ -151,7 +156,8 @@ nonisolated enum SnippetTransfer {
             let staged = directory.appendingPathComponent(UUID().uuidString)
             let fd = staged.withUnsafeFileSystemRepresentation { path in
                 guard let path else { return Int32(-1) }
-                return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+                let access = readback == nil ? O_WRONLY : O_RDWR
+                return Darwin.open(path, access | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
             }
             guard fd >= 0 else { throw SnippetTransferError.writeFailed }
             let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -160,6 +166,12 @@ nonisolated enum SnippetTransfer {
                   attributes.st_mode & 0o777 == 0o600 else { throw SnippetTransferError.writeFailed }
             try handle.write(contentsOf: data)
             try handle.synchronize()
+            // Read back the synchronized inode before replacing the old vault.
+            // A short read, extra bytes or I/O error must abort before rename.
+            if let readback {
+                try handle.seek(toOffset: 0)
+                guard try readback(handle, data.count) == data else { throw SnippetTransferError.writeFailed }
+            }
             try handle.close()
             // Rename keeps the staged inode and its permissions. A failed
             // commit leaves any previous export untouched.

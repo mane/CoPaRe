@@ -164,16 +164,19 @@ actor SnippetStore {
     private let fileManager: FileManager
     private let fileURL: URL
     private let keyOperations: SnippetKeyOperations
+    private let migrationReadback: SnippetTransfer.StagedReader
     private let logger = Logger(subsystem: "io.copare.app", category: "snippets")
     private var operationGeneration = 0
 
     init(
         fileManager: FileManager = .default,
         fileURL: URL? = nil,
-        keyOperations: SnippetKeyOperations = .keychain
+        keyOperations: SnippetKeyOperations = .keychain,
+        migrationReadback: @escaping SnippetTransfer.StagedReader = { try SnippetTransfer.readData(from: $0, maximumBytes: $1) }
     ) {
         self.fileManager = fileManager
         self.keyOperations = keyOperations
+        self.migrationReadback = migrationReadback
 
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
@@ -351,13 +354,14 @@ actor SnippetStore {
                     throw VaultError.verificationFailed
                 }
             }
-            try SnippetTransfer.writeData(data, to: fileURL)
+            // Only commit a verified replacement. A failed readback leaves the
+            // old protection class, keys and recovery checkpoint usable.
+            try SnippetTransfer.writeData(data, to: fileURL, verifyingWith: migrating ? migrationReadback : nil)
             requiresMigration = false
 
             if migrating {
-                // Only retire old Keychain candidates if the committed bytes
-                // match the archive we just authenticated. Preserve them on I/O
-                // errors without pretending an atomic write did not happen.
+                // The verified inode is committed. Check the destination again
+                // solely to avoid retiring keys if another writer replaced it.
                 let committed = try? SnippetTransfer.readData(from: fileURL, maximumBytes: Self.maximumFileBytes)
                 if committed != data || !deleteAllSnippetKeys(except: service) {
                     logger.error("Previous snippet key cleanup was incomplete after migration")

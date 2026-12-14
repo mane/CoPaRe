@@ -29,7 +29,8 @@ Before upgrading, create a portable encrypted backup in the version you might ne
 
 1. When you load an older vault, CoPaRe authenticates it with its existing key. It supports the original v1 vault and the HKDF-SHA-256 format from 1.6. A failed read does not create a replacement key.
 2. CoPaRe schedules a save using the v3 Keychain service, which holds a separate vault key. The [vault writer](../CoPaRe/SnippetStore.swift) checks the previous vault again, encrypts the saved records, then authenticates and decodes the replacement before committing it. The authenticated data includes the version, algorithm, Keychain service and save timestamp.
-3. After writing the replacement, CoPaRe compares the committed bytes with the verified bytes before attempting to retire previous vault keys. Deleting old keys can fail independently of a successful save.
+3. CoPaRe writes the replacement to a private temporary file, synchronizes it and reads it back through the same file handle. If the read fails or the bytes differ, the old vault, its protection settings and any pending recovery file remain available.
+4. An atomic rename commits the verified file. CoPaRe checks the destination again before retiring previous vault keys. If this last check fails, it keeps the old keys. Key cleanup can fail independently of a successful save.
 
 The [local recovery file](../CoPaRe/SnippetCheckpointStore.swift) protects unsaved snippet edits and deletion markers. It excludes captured history. CoPaRe can also read earlier recovery files and merge them after an authenticated unlock. If you see a recovery warning, unlock the app and save or export a backup before quitting. **A portable backup recovery key cannot unlock this local file.**
 
@@ -52,6 +53,7 @@ The backup exposes its format, cost parameters, salt, encrypted lengths and whet
 - Choose a unique, long passphrase. Anyone with the file can attempt guesses offline. Argon2id increases the cost per guess. It cannot make a predictable password strong.
 - The optional generator uses macOS randomness to choose 52 symbols from a 32-character alphabet, giving 260 random bits before key derivation. It displays 13 groups of four. **Keep the hyphens in a generated password.** Recovery key input accepts the same uppercase symbols with or without separators.
 - Adding a recovery key gives the file a second independent way to open. Anyone holding either credential and the backup can read it. Store the recovery key separately. CoPaRe has no service that can retrieve lost credentials.
+- Before discarding an earlier backup, try restoring the new file with the password you recorded. If you also saved a recovery key, test it separately. The automatic file check cannot detect a transcription mistake.
 - Changing the password or recovery key on a new export leaves existing files accessible with their original credentials. Keep track of which credentials belong to which file.
 
 ### Limits
