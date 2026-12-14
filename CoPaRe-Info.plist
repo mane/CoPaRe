@@ -42,6 +42,8 @@
     <true/>
     <key>SUAllowsPackageUpdates</key>
     <false/>
+    <key>SUAllowsKeyRotationBeforeExtraction</key>
+    <false/>
     <key>SUSignedFeedFailureExpirationInterval</key>
     <integer>0</integer>
     <key>SUVerifyUpdateBeforeExtraction</key>

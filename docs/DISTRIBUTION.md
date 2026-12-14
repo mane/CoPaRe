@@ -34,9 +34,9 @@ The manager retains the protected snapshot key and the authenticated `LAContext`
 
 The App Store target continues to exclude Sparkle, its update configuration and updater-specific permissions. These implementation and bundle checks support the App Store submission; approval remains subject to Apple's review.
 
-Both variants use CryptoKit AES-256-GCM, HKDF-SHA256, Security and Keychain for local protection. CommonCrypto PBKDF2-HMAC-SHA256 remains available for reading v1 backups. New v2 backups use the statically linked Clibsodium product of swift-sodium 0.12.0 for Argon2id password derivation. No application server or user account is involved.
+Both variants use CryptoKit AES-256-GCM and HKDF-SHA-512, Security and Keychain for local protection. Older files retain their original readers. New v3 backups use the statically linked Clibsodium product of swift-sodium for Argon2id password derivation. Verify both password and recovery-key restores against the [data protection inventory](CRYPTOGRAPHY.md).
 
-The previous operating-system-only declaration no longer describes the dependencies. The 1.6 source omits the automatic exemption answer. Complete the [App Store Connect export compliance questionnaire](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) for the actual build and distribution territories. Supply any documentation requested by Apple before release.
+The source omits the automatic exemption answer. Complete the [App Store Connect export compliance questionnaire](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) for the actual build and distribution territories. Supply any documentation requested by Apple before release. The App Store package excludes the GitHub update verifier.
 
 ## Feature validation before distribution
 
@@ -110,13 +110,15 @@ git commit -am "Bump release to vX.Y.Z"
 git push origin main --tags
 ```
 
-## GitHub updater checks for 1.6
+## GitHub updater checks for 1.7
 
 The GitHub target pins [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0). Repeat the update tests after changing the pinned version. The App Store project removes only Sparkle and preserves Clibsodium.
 
 Keep the existing Ed25519 key. The 1.5.1 feed lacks the channel bundle identifier required by 1.6. Generate the new signed feed with the 2.11 tools. Publish the exact matching ZIP first, then the verified feed with the channel identifier, before making the DMG available to users. Rehearse a 1.5.1 upgrade in a separate test environment. Confirm both the app signature and nested helper signatures on the signed build.
 
-The release verifier checks the XML and ZIP signatures, app identifier, build, marketing version, download URL, byte length and archived Info.plist. The client disables installer packages and signed-feed failure fallback. Preserve independent secure backups of the production signing key. Plan any rotation while the existing key is available. See the [offline signature tests and rotation plan](../scripts/update-signatures/README.md).
+Before invoking `release.sh`, configure `COPARE_MLDSA87_KEY_FILE` and `COPARE_MLDSA87_PUBLIC_KEY` following the [signing and test instructions](../scripts/update-signatures/README.md). Preserve independent backups of both signing keys. The release script builds the additional verification into Sparkle's Autoupdate helper in a temporary archive, embeds the public key and signs the ZIP before Sparkle signs it. It verifies both signatures, app identifier, build, marketing version, download URL, byte length and archived Info.plist.
+
+Test a Developer ID upgrade from 1.6 to 1.7 and from 1.7 to a higher test build in a private environment before publication. Verify that 1.7 rejects a ZIP carrying only a valid Sparkle signature. Check automatic and manual updates, cancellation and relaunch. Earlier clients use their own verification rules for the transition to 1.7.
 
 ## Signed DMG release flow
 

@@ -28,21 +28,28 @@ Implemented controls:
 - Foreground application and pasteboard source markers can veto a capture. Source attribution is best effort. Strict skips unknown, conflicting and marked remote sources
 - Focused detail payloads are cleared when the app resigns active and after a short timeout
 - Re-copied text is marked with concealed/auto-generated pasteboard types to discourage capture by other well-behaved clipboard tools
-- GitHub updates require a signed, product-bound Sparkle feed and Ed25519-signed ZIP archives verified before extraction. Mac App Store builds update through Apple
+- The 1.7 GitHub release process requires a signed, product-bound Sparkle feed and Ed25519 plus ML-DSA-87 signatures on ZIP updates. Mac App Store builds update through Apple
 - Outbound network access is limited to Sparkle update checks against the configured appcast feed and downloading signed update archives when an update is accepted
 - No telemetry/tracking code paths in app source
 
-## Data formats and recovery in 1.6
+## Data formats and recovery in 1.7
 
-- Portable backups use AES-256-GCM with authenticated parameters. New v2 files use NFC-normalized UTF-8 passwords, a random 16-byte salt and Argon2id v1.3 with 64 MiB, three passes and one lane. The reader rejects other v2 cost profiles before key derivation. Password generation draws 140 random bits from macOS. The generator does not copy passwords to the clipboard or write them to preferences or Keychain.
-- Older v1 backups retain PBKDF2-HMAC-SHA256 with the original 32-byte salt and bounded work factor. The reader tries the supplied UTF-8 spelling first, then distinct NFC and NFD spellings. Restoration leaves the source file untouched. A 1.5 installation cannot open a new v2 backup.
-- New local vaults authenticate the version, key service and timestamp. Vault, lock snapshot and recovery keys are separated by HKDF-SHA256 purpose labels and a random nonce. A read never creates a key. Legacy files can be opened with a matching modern or legacy Keychain entry. Migration verifies the replacement and checks the committed bytes before retiring old vault keys.
+The [data protection inventory](docs/CRYPTOGRAPHY.md) describes the two editions' shared cryptography, file limits and migration checks. These implementation details do not establish certification or full compliance with CNSA 2.0.
+
+- New portable backups use a random 256-bit file key with AES-256-GCM. Argon2id v1.3 derives the password wrapping key from an NFC-normalized UTF-8 password and a random 16-byte salt, with 128 MiB of memory, three passes and one lane. The file also authenticates the parameters and both the presence and contents of the wrapped keys.
+- A recovery key is optional and disabled by default. It unlocks its backup independently of the password. Store it separately from the file. The generator uses 260 random bits per password or recovery key. CoPaRe does not copy these secrets to the clipboard or save them in preferences or Keychain. A weak password can still expose a backup even if a strong recovery key is available.
+- The reader retains the 1.6 Argon2id profile for v2 backups and PBKDF2-HMAC-SHA-256 for v1. Restoration leaves the source file untouched. Before upgrading, make an encrypted backup using the older version if you may need to return to it. Earlier versions cannot open v3 files. See [backup and restore instructions](README.md#back-up-and-restore-snippets).
+- Local vaults, in-memory lock snapshots and pending changes use separate HKDF-SHA-512 purpose labels and fresh random nonces. The vault also authenticates its version, Keychain service and timestamp. CoPaRe reads older vaults with their existing keys and verifies the replacement before retiring old vault keys. The optional portable recovery key cannot unlock the local vault or recover pending edits.
 - Locking blocks access and pauses capture even on storage failure. If a vault warning appears, unlock and retry the save or export a backup before quitting. In the exceptional case where snapshot sealing fails, the app keeps the original session-encrypted bodies and their in-memory previews outside the visible history until authenticated recovery or wipe.
 - Plain JSON exports need explicit confirmation. With unlock protection enabled, exporting JSON, weakening lock protection, turning off persistence and wiping require a fresh system authentication. Wipe can run from a locked session without revealing its contents. It does not erase exported files, copies made by other apps or system backups.
 - Files are staged with owner-only permissions before writing and committed by a same-volume rename. Use a protected destination for exports. A file provider or backup system can copy files independently.
 - Search Web previews up to 300 characters before opening Google in a browser. It is unavailable in Strict and for files, images, masked previews and text classified as sensitive. Detection cannot identify every secret.
 
-The [offline update-signature rehearsal](scripts/update-signatures/README.md) exercises dual verification and key rotation with temporary keys. Neither shipping target uses that experimental verifier. No post-quantum guarantee is made for the production updater.
+## GitHub update trust
+
+The [1.7 installer](scripts/update-signatures/README.md) checks both signatures before unpacking a ZIP. It also checks the extracted app's identity, nested code, version, feed and public keys. The installed build is the rollback floor for in-app updates. A manual installation can replace that trust state. A key change requires a separately trusted installation. Automatic key rotation remains an offline experiment.
+
+An older client uses its own checks to install 1.7. The additional signature applies to subsequent in-app upgrades. The feed, DMG, Apple code signing and Mac App Store distribution retain their existing trust mechanisms. This change does not establish end-to-end post-quantum security.
 
 ## What CoPaRe does not claim
 

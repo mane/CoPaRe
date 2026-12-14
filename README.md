@@ -12,7 +12,18 @@ It keeps captured clipboard history session-only, stores only explicitly saved t
 - Clear privacy posture: no telemetry, no analytics SDKs, no cloud sync by default
 - Production-ready distribution: signed, notarized manual-install build with Sparkle signed updates, plus a separate Mac App Store build flow
 
-## What's new in 1.6.0
+## What's changing in 1.7.0
+
+The 1.7.0 source includes stronger protection for saved snippets and portable backups. Check the version on your Mac before following these instructions. Availability on GitHub and the Mac App Store can differ.
+
+- New encrypted backups use a fresh file key and double the memory used to derive a key from the password. You can generate a separate recovery key for each backup.
+- CoPaRe can restore backups from 1.5 and 1.6. **Keep a backup made by your current version before upgrading** if you might use that version again. Earlier versions cannot open 1.7 backups or a migrated local vault.
+- The local vault, locked session and pending edits use separate keys derived with HKDF-SHA-512. Both editions use the same portable backup formats.
+- Once the packaged GitHub edition of 1.7 is installed, future in-app updates require both Ed25519 and ML-DSA-87 signatures on the ZIP. Updates from older clients still use their original checks. The Mac App Store edition updates through Apple.
+
+See [Back up and restore snippets](#back-up-and-restore-snippets) for the transfer steps, [data protection in 1.7](docs/CRYPTOGRAPHY.md) for migration details and [1.7 validation](docs/VALIDATION_1.7.0.md) for test results and limitations.
+
+## Changes in 1.6.0
 
 - CoPaRe locks and stops recording even if pending edits cannot be written. If you see a recovery warning, unlock and save before quitting.
 - Strict keeps copies made by CoPaRe on this Mac, skips copies with uncertain origins and turns off web search. Other presets show you the exact Google query before opening your browser.
@@ -84,20 +95,20 @@ Test:
 xcodebuild -project CoPaRe.xcodeproj -scheme CoPaRe -destination 'platform=macOS' test
 ```
 
-The `CoPaRe` scheme includes the unit and UI test targets and builds the App Store variant. The `CoPaRe GitHub Release` scheme builds the Sparkle-enabled app. Both use the same application source.
+The `CoPaRe` scheme includes the unit and UI test targets and builds the App Store variant. The `CoPaRe GitHub Release` scheme links Sparkle. Both use the same application source. Direct Xcode builds leave update checks disabled until [GitHub packaging](scripts/update-signatures/README.md) embeds the additional verifier and its public key.
 
 Hosted unit tests use an inert app host and isolated fixtures with private pasteboards, temporary vault files, and in-memory test keys. UI tests launch the real App Store interface in a separate test environment.
 
 ## Core features
 
-This list describes the 1.6.0 source tree. App Store availability follows Apple's review and may differ from the GitHub release.
+This list describes the 1.7.0 source tree.
 
 - Clipboard history for text, URLs, images, files, and folders
 - First-launch guided "How to" onboarding with key actions and security overview
 - Text snippets with editable titles, bodies and tags, duplication, and optional encrypted local persistence
 - Explicit `Save as Snippet…` for captured text and URLs
 - Compact `Quick Copy…` panel (`⌥⌘V`): search, select with arrow keys, copy with Return, and dismiss with Escape
-- Password-protected snippet backups that can be restored on another Mac, alongside the existing readable JSON transfer format
+- Password-protected snippet backups with an optional recovery key, plus a separate readable JSON export
 - On-demand loading of the saved-snippets vault (`Load Saved Snippets`)
 - Duplicate collapse with capture counters for repeated copies
 - Fast search across visible previews and minimal local file labels
@@ -117,7 +128,7 @@ This list describes the 1.6.0 source tree. App Store availability follows Apple'
 - One-click re-copy for every entry
 - `Copy as Plain Text` for text, URL, and file entries
 - Sparkle-based updates with background checks at launch
-- Signed appcast feed plus EdDSA-signed update archives
+- Signed Sparkle feed and dual signatures on update archives in packaged 1.7 builds
 - Sparkle installer flow with one-click verified update prompts
 - Manual update check in the macOS app menu (`CoPaRe > Check for Updates…`)
 - Menu bar access to Quick Copy and the full main window
@@ -126,6 +137,33 @@ This list describes the 1.6.0 source tree. App Store availability follows Apple'
 - Secure wipe of in-memory history and saved snippets
 - Local security event counters for blocked/skipped activity
 - Launch at login support on macOS 13+
+
+## Back up and restore snippets
+
+Use an encrypted backup to move snippets between Macs or between the GitHub and Mac App Store editions. A local vault depends on keys in the original Mac's Keychain. Copying that vault file alone will not transfer the keys.
+
+| Version that created the backup | Backup format | Versions that can restore it |
+|---|---|---|
+| 1.5.x | v1 | 1.5, 1.6 and 1.7 |
+| 1.6.x | v2 | 1.6 and 1.7 |
+| 1.7.x | v3 | 1.7 |
+
+### Create a backup in 1.7
+
+1. Open **Settings** and find **Snippets**. Click **Load Saved Snippets** if available. Only loaded snippets are included. Clipboard history stays on the source Mac for the current session.
+2. Click **Create Encrypted Backup…**. Enter and repeat a long, unique passphrase of at least 12 characters, or click **Generate and Show Password**. Record the generated password exactly, including its hyphens, and confirm you saved it.
+3. If you want another way to open this file, click **Generate and Show Recovery Key**. Store the key separately from the file and confirm you saved it. **Anyone with the backup and either credential can read the snippets.** A recovery key is optional and applies only to the backup you are creating.
+4. Click **Save Backup…**. Choose a new filename to keep your old backup intact. Wait for the confirmation that CoPaRe saved and verified the file.
+
+### Restore a backup in 1.7
+
+1. Move the encrypted file to the destination Mac. Under **Settings** in **Snippets**, click **Restore Encrypted Backup…**.
+2. Select **Password** and enter the original password. If you created a recovery key for this file, you can instead select **Recovery Key** and enter that key. You may omit hyphens and spaces in a recovery key.
+3. Click **Choose Backup…** and select the file. CoPaRe keeps existing snippets, skips duplicates and leaves the source file untouched. Check the restored snippets before discarding any old copies. Turn on **Persist saved snippets on disk** under **Security** to keep them across restarts.
+
+CoPaRe cannot retrieve a lost password or recovery key. If you lose both ways to open a file but still have the snippets on the source Mac, create a new backup there.
+
+Encrypted files are limited to 14 MB and may contain up to 10 MB of snippet data. **Export Loaded JSON** produces readable text with a 10 MB limit. Protect JSON files separately.
 
 ## Security at a glance
 
@@ -182,9 +220,6 @@ The Strict security preset enables unlock protection, sets inactivity locking to
 
 - Snippets are explicitly saved text entries and are not subject to automatic TTL expiration. `Edit Snippet…`, `Duplicate Snippet…`, and `Save as Snippet…` open an editor where the title, body and tags can be reviewed before saving. Saving a captured item as a snippet leaves its original history entry intact.
 - The normal saved-snippets vault is not loaded automatically at startup; choose `Load Saved Snippets` to load it. Pending snippet changes in the encrypted recovery file are restored after authenticated unlock and merged into the existing vault; captured history is never recovered across app launches.
-- Both backup formats contain only loaded snippets. Settings provides `Load Saved Snippets` before export.
-- `Create Encrypted Backup…` requires a password of at least 12 characters. `Restore Encrypted Backup…` accepts both the original v1 format and the new v2 format. Restoring merges loaded snippets and skips duplicates. Use 1.6 or later to open v2 files. Keep the original file and password when moving between Macs. CoPaRe cannot recover a lost password. Encrypted files are limited to 14 MB and contain at most 10 MB of snippet data.
-- JSON transfers readable snippet titles, bodies and tags with a 10 MB file limit. Confirm the warning before exporting. Use encrypted backups for private data.
 - Quick Copy keeps its search separate from the main window and never decrypts content for search. A successful copy or Escape returns focus to the previous app; selecting another app dismisses the panel. Unlocking from Quick Copy opens the main window for authentication.
 - Automatic locking uses local app input and documented workspace notifications. With locking on focus loss enabled, switching away after Quick Copy also locks CoPaRe. It does not monitor keyboard input in other applications.
 - System clipboard expiry applies only to content copied by CoPaRe and checks the pasteboard change count before clearing. History TTL, one-time copy, and secure wipe are separate controls; they do not themselves erase the system clipboard.

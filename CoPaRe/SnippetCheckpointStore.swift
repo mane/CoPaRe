@@ -5,8 +5,10 @@ import Foundation
 /// Keychain root authorizes both the in-memory lock and the recovery journal.
 /// The random 96-bit GCM nonce is also the public HKDF salt.
 nonisolated enum LockKeyDerivation {
-    static let snapshotMetadata = Data("CoPaRe locked session\n2".utf8)
-    static let checkpointMetadata = Data("CoPaRe pending user snippets\n2".utf8)
+    static let currentVersion = 3
+    static let snapshotMetadata = Data("CoPaRe locked session\n\(currentVersion)".utf8)
+    static let checkpointMetadata = Data("CoPaRe pending user snippets\n\(currentVersion)".utf8)
+    private static let vaultMetadata = Data("CoPaRe saved snippets\n\(currentVersion)".utf8)
 
     static func snapshotKey(from root: SymmetricKey, nonce: AES.GCM.Nonce) -> SymmetricKey {
         derive(root, nonce: nonce, info: snapshotMetadata)
@@ -17,10 +19,18 @@ nonisolated enum LockKeyDerivation {
     }
 
     static func vaultKey(from root: SymmetricKey, nonce: AES.GCM.Nonce) -> SymmetricKey {
-        derive(root, nonce: nonce, info: Data("CoPaRe saved snippets\n2".utf8))
+        derive(root, nonce: nonce, info: vaultMetadata)
     }
 
     private static func derive(_ root: SymmetricKey, nonce: AES.GCM.Nonce, info: Data) -> SymmetricKey {
+        HKDF<SHA512>.deriveKey(
+            inputKeyMaterial: root, salt: nonce.withUnsafeBytes { Data($0) },
+            info: info, outputByteCount: 32
+        )
+    }
+
+    /// Read-only compatibility with the two on-disk formats written by 1.6.
+    static func legacyV2Key(from root: SymmetricKey, nonce: AES.GCM.Nonce, info: Data) -> SymmetricKey {
         HKDF<SHA256>.deriveKey(
             inputKeyMaterial: root, salt: nonce.withUnsafeBytes { Data($0) },
             info: info, outputByteCount: 32
@@ -74,6 +84,7 @@ nonisolated struct SnippetCheckpointStore: Sendable {
 
     static let maximumFileBytes = 64_000_000
     private static let legacyMetadata = Data("CoPaRe pending user snippets\n1".utf8)
+    private static let v2Metadata = Data("CoPaRe pending user snippets\n2".utf8)
     let fileURL: URL
 
     init(fileURL: URL? = nil) {
@@ -104,7 +115,7 @@ nonisolated struct SnippetCheckpointStore: Sendable {
             }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.withoutEscapingSlashes]
-            let data = try encoder.encode(Envelope(version: 2, sealed: sealed))
+            let data = try encoder.encode(Envelope(version: LockKeyDerivation.currentVersion, sealed: sealed))
             guard data.count <= Self.maximumFileBytes else {
                 throw SnippetCheckpointError.fileTooLarge
             }
@@ -136,7 +147,7 @@ nonisolated struct SnippetCheckpointStore: Sendable {
         do {
             let decoder = JSONDecoder()
             let header = try decoder.decode(Header.self, from: data)
-            guard header.version == 1 || header.version == 2 else {
+            guard [1, 2, LockKeyDerivation.currentVersion].contains(header.version) else {
                 throw SnippetCheckpointError.unsupportedVersion(header.version)
             }
             envelope = try decoder.decode(Envelope.self, from: data)
@@ -154,6 +165,9 @@ nonisolated struct SnippetCheckpointStore: Sendable {
             let sealed = try AES.GCM.SealedBox(combined: envelope.sealed)
             if envelope.version == 1 {
                 plaintext = try AES.GCM.open(sealed, using: key, authenticating: Self.legacyMetadata)
+            } else if envelope.version == 2 {
+                let checkpointKey = LockKeyDerivation.legacyV2Key(from: key, nonce: sealed.nonce, info: Self.v2Metadata)
+                plaintext = try AES.GCM.open(sealed, using: checkpointKey, authenticating: Self.v2Metadata)
             } else {
                 let checkpointKey = LockKeyDerivation.checkpointKey(from: key, nonce: sealed.nonce)
                 plaintext = try AES.GCM.open(

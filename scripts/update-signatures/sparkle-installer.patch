@@ -1,0 +1,90 @@
+--- a/Autoupdate/AppInstaller.m
++++ b/Autoupdate/AppInstaller.m
+@@ -32,0 +33,2 @@
++#import "SUSignatures.h"
++#import "Autoupdate-Swift.h"
+@@ -256 +258,4 @@
+-    BOOL success = NO;
++    NSString *verifiedMarketingVersion = nil;
++    NSString *expectedBuild = _verifierInformation.expectedVersion;
++    NSURL *hostURL = _host.bundle.bundleURL;
++    NSDictionary *hostInfo = hostURL ? CFBridgingRelease(CFBundleCopyInfoDictionaryInDirectory((__bridge CFURLRef)hostURL)) : nil;
+@@ -259,2 +263,0 @@
+-
+-        success = NO;
+@@ -272,26 +275,17 @@
+-        // More uncommon archives types (.aar, .yaa) need SUVerifyUpdateBeforeExtraction
+-        BOOL verifyBeforeExtraction = [_host boolForInfoDictionaryKey:SUVerifyUpdateBeforeExtractionKey];
+-        if (!verifyBeforeExtraction && unarchiver.needsVerifyBeforeExtractionKey) {
+-            prevalidationError = [NSError errorWithDomain:SUSparkleErrorDomain code:SUValidationError userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Extracting %@ archives require setting %@ to YES in the old app. Please visit https://sparkle-project.org/documentation/customization/ for more information.", archivePath.pathExtension, SUVerifyUpdateBeforeExtractionKey] }];
+-
+-            success = NO;
+-        } else {
+-            // Delta, package updates, and apps with SUVerifyUpdateBeforeExtraction will require validation before extraction
+-            // Otherwise normal application updates are a bit more lenient allowing developers to change one of apple dev ID or EdDSA keys after extraction
+-            BOOL archiveTypeMustValidateBeforeExtraction = [[unarchiver class] mustValidateBeforeExtraction];
+-            BOOL needsPrevalidation = verifyBeforeExtraction || archiveTypeMustValidateBeforeExtraction || ![_installationType isEqualToString:SPUInstallationTypeApplication];
+-
+-            if (needsPrevalidation) {
+-                // EdDSA signing is required, so host must have public keys
+-                if (![_updateValidator validateHostHasPublicKeys:&prevalidationError]) {
+-                    success = NO;
+-                } else {
+-                    // Falling back on code signing for prevalidation requires SUVerifyUpdateBeforeExtraction,
+-                    // key rotation is allowed, the update is a regular app update, and not a delta update
+-                    BOOL fallbackOnCodeSigning = (verifyBeforeExtraction && !archiveTypeMustValidateBeforeExtraction && [_installationType isEqualToString:SPUInstallationTypeApplication] && _host.allowsKeyRotationBeforeExtraction);
+-
+-                    success = [_updateValidator validateDownloadPathWithFallbackOnCodeSigning:fallbackOnCodeSigning error:&prevalidationError];
+-                }
+-            } else {
+-                success = YES;
+-            }
++        // CoPaRe only accepts full application ZIPs. Both signatures must
++        // authenticate the same download before any extractor can run.
++        if (hostInfo != nil && [_installationType isEqualToString:SPUInstallationTypeApplication]
++            && [archivePath.pathExtension isEqualToString:@"zip"]
++            && [_host boolForInfoDictionaryKey:SUVerifyUpdateBeforeExtractionKey]
++            && _host.requiresSignedAppcast && _host.requiresFeedBundleIdentifier
++            && !_host.allowsKeyRotationBeforeExtraction && !_host.allowsPackageUpdates
++            && expectedBuild.length > 0 && _verifierInformation.expectedContentLength > 0
++            && _verifierInformation.actualContentLength == _verifierInformation.expectedContentLength
++            && [archiveFileAttributes.fileType isEqualToString:NSFileTypeRegular]
++            && _signatures != nil && _signatures.ed25519SignatureStatus == SUSigningInputStatusPresent
++            && _host.publicKeys.ed25519PubKeyStatus == SUSigningInputStatusPresent
++            && [_updateValidator validateHostHasPublicKeys:&prevalidationError]
++            && [_updateValidator validateDownloadPathWithFallbackOnCodeSigning:NO error:&prevalidationError]) {
++            verifiedMarketingVersion = [CoPaReArchiveSeal verifyArchiveAtPath:archivePath host:hostInfo
++                                                              expectedBuild:expectedBuild
++                                                             expectedLength:_verifierInformation.expectedContentLength];
+@@ -301 +295,4 @@
+-    if (!success) {
++    if (verifiedMarketingVersion.length == 0) {
++        if (prevalidationError == nil) {
++            prevalidationError = [NSError errorWithDomain:SUSparkleErrorDomain code:SUValidationError userInfo:@{NSLocalizedDescriptionKey: @"CoPaRe update policy or archive signature check failed."}];
++        }
+@@ -312,0 +310,11 @@
++                 if (validationSuccess) {
++                     BOOL isPackage = NO;
++                     NSString *source = [SUInstaller installSourcePathInUpdateFolder:self->_extractionDirectory forHost:self->_host isPackage:&isPackage isGuided:NULL];
++                     NSString *application = [self->_extractionDirectory stringByAppendingPathComponent:@"CoPaRe.app"];
++                     NSURL *candidateURL = (!isPackage && [source isEqualToString:application]) ? [NSURL fileURLWithPath:source isDirectory:YES] : nil;
++                     NSDictionary *candidate = candidateURL ? CFBridgingRelease(CFBundleCopyInfoDictionaryInDirectory((__bridge CFURLRef)candidateURL)) : nil;
++                     validationSuccess = candidate != nil
++                         && [SUCodeSigningVerifier codeSignatureIsValidAtBundleURL:candidateURL andMatchesSignatureAtBundleURL:hostURL error:&validationError]
++                         && [SUCodeSigningVerifier codeSignatureIsValidAtBundleURL:candidateURL checkNestedCode:YES error:&validationError]
++                         && [CoPaReArchiveSeal validateCandidate:candidate host:hostInfo expectedBuild:expectedBuild verifiedVersion:verifiedMarketingVersion];
++                 }
+@@ -314,0 +323,3 @@
++                     if (validationError == nil) {
++                         validationError = [NSError errorWithDomain:SUSparkleErrorDomain code:SUValidationError userInfo:@{NSLocalizedDescriptionKey: @"CoPaRe update failed application identity, version or key checks."}];
++                     }
+--- a/Sparkle.xcodeproj/project.pbxproj
++++ b/Sparkle.xcodeproj/project.pbxproj
+@@ -263,0 +264 @@
++		C0FA7EA21D3D8A7E00D1BF90 /* ArchiveSeal.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FA7EA11D3D8A7E00D1BF90 /* ArchiveSeal.swift */; };
+@@ -1227,0 +1229 @@
++		C0FA7EA11D3D8A7E00D1BF90 /* ArchiveSeal.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = ArchiveSeal.swift; path = Autoupdate/ArchiveSeal.swift; sourceTree = SOURCE_ROOT; };
+@@ -1872,0 +1875 @@
++				C0FA7EA11D3D8A7E00D1BF90 /* ArchiveSeal.swift */,
+@@ -3561,0 +3565 @@
++				C0FA7EA21D3D8A7E00D1BF90 /* ArchiveSeal.swift in Sources */,

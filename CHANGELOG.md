@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 The format is inspired by Keep a Changelog and this project follows Semantic Versioning.
 
+## [1.7.0] - Unreleased
+
+### Security
+
+- Encrypted backups now use a fresh AES-256 file key and Argon2id with 128 MiB of memory. You can generate a password and a separate, optional recovery key. Either credential can open that backup.
+- Both editions can restore 1.5 and 1.6 backups. Keep an older backup if you may need to return to an earlier version. Older versions cannot open files created with 1.7.
+- New vaults, locked sessions and pending edits use HKDF-SHA-512. CoPaRe verifies migrated vault data before retiring the previous keys.
+- Packaged GitHub builds require Ed25519 and ML-DSA-87 signatures on subsequent in-app ZIP updates. The installer checks the extracted app and rejects older versions, repeated builds and key changes. Mac App Store updates remain with Apple.
+
 ## [1.6.0] - 2026-12-13
 
 ### Security

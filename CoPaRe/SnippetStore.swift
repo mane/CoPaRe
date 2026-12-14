@@ -129,11 +129,25 @@ actor SnippetStore {
     private enum KeyService: String, CaseIterable {
         case regularV1 = "io.copare.app.snippets"
         case protectedV1 = "io.copare.app.snippets.protected"
-        case regular = "io.copare.app.snippets.v2"
-        case protected = "io.copare.app.snippets.protected.v2"
+        case regularV2 = "io.copare.app.snippets.v2"
+        case protectedV2 = "io.copare.app.snippets.protected.v2"
+        case regular = "io.copare.app.snippets.v3"
+        case protected = "io.copare.app.snippets.protected.v3"
 
-        var requiresPresence: Bool { self == .protected || self == .protectedV1 }
-        var version: Int { self == .regularV1 || self == .protectedV1 ? 1 : 2 }
+        var requiresPresence: Bool {
+            switch self {
+            case .protectedV1, .protectedV2, .protected: true
+            case .regularV1, .regularV2, .regular: false
+            }
+        }
+
+        var version: Int {
+            switch self {
+            case .regularV1, .protectedV1: 1
+            case .regularV2, .protectedV2: 2
+            case .regular, .protected: LockKeyDerivation.currentVersion
+            }
+        }
     }
 
     private struct OpenVault {
@@ -172,14 +186,20 @@ actor SnippetStore {
     }
 
     // A preference reset must not bypass authentication for a destructive action.
-    // Unknown or unreadable headers are treated as protected.
+    // The header alone is untrusted. Only an authenticated regular vault
+    // permits deletion without an additional challenge.
     func requiresAuthenticationForDeletion() -> Bool {
         guard hasSavedSnippets() else { return false }
-        guard let data = try? SnippetTransfer.readData(from: fileURL, maximumBytes: Self.maximumFileBytes),
-              let envelope = try? JSONDecoder().decode(Envelope.self, from: data),
-              let service = KeyService(rawValue: envelope.keyService ?? KeyService.regularV1.rawValue),
-              service.version == envelope.version else { return true }
-        return service.requiresPresence
+        do {
+            let data = try SnippetTransfer.readData(from: fileURL, maximumBytes: Self.maximumFileBytes)
+            _ = try decodeVault(data) { service, location in
+                guard !service.requiresPresence else { throw VaultError.unavailableKey }
+                return try keyOperations.read(service.rawValue, false, nil, location)
+            }
+            return false
+        } catch {
+            return true
+        }
     }
 
     func loadSnippets(authenticationContext: LAContext? = nil) -> [ClipboardHistoryItem]? {
@@ -202,7 +222,7 @@ actor SnippetStore {
     func loadSnippetRecords(authenticationContext: LAContext? = nil) -> [SnippetPersistenceRecord]? {
         do {
             let vault = try openVault(authenticationContext: authenticationContext)
-            requiresMigration = vault?.service.version == 1
+            requiresMigration = vault.map { $0.service.version < LockKeyDerivation.currentVersion } ?? false
             return vault?.records ?? []
         } catch {
             logger.error("Could not authenticate or decode the saved snippet vault")
@@ -249,7 +269,9 @@ actor SnippetStore {
                 }
             } else {
                 let metadata = Self.authenticatedMetadata(service: service, savedAt: envelope.savedAt)
-                let key = LockKeyDerivation.vaultKey(from: root, nonce: box.nonce)
+                let key = service.version == 2
+                    ? LockKeyDerivation.legacyV2Key(from: root, nonce: box.nonce, info: Data("CoPaRe saved snippets\n2".utf8))
+                    : LockKeyDerivation.vaultKey(from: root, nonce: box.nonce)
                 plaintext = try AES.GCM.open(box, using: key, authenticating: metadata)
             }
             let snippets = try JSONDecoder().decode([PersistedSnippet].self, from: plaintext)
@@ -261,7 +283,7 @@ actor SnippetStore {
     private static func authenticatedMetadata(service: KeyService, savedAt: Date) -> Data {
         // The reference date's IEEE 754 bit pattern is independent of locale,
         // time zone and the JSON encoder's numeric formatting choices.
-        Data("CoPaRe snippet vault\n2\nAES-256-GCM\n\(service.rawValue)\n\(savedAt.timeIntervalSinceReferenceDate.bitPattern)".utf8)
+        Data("CoPaRe snippet vault\n\(service.version)\nAES-256-GCM\n\(service.rawValue)\n\(savedAt.timeIntervalSinceReferenceDate.bitPattern)".utf8)
     }
 
     @discardableResult
@@ -307,7 +329,7 @@ actor SnippetStore {
             let key = LockKeyDerivation.vaultKey(from: root, nonce: nonce)
             let sealed = try AES.GCM.seal(payload, using: key, nonce: nonce, authenticating: metadata)
             let envelope = Envelope(
-                version: 2,
+                version: service.version,
                 keyService: service.rawValue,
                 nonce: nonce.withUnsafeBytes { Data($0) },
                 ciphertext: sealed.ciphertext,

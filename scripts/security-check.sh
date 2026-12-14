@@ -47,27 +47,27 @@ fi
 
 ENT_DUMP="$(plutil -p "${ENT_TMP}" 2>/dev/null || true)"
 
-if printf '%s\n' "${ENT_DUMP}" | grep -Fq '$('; then
+if printf '%s\n' "${ENT_DUMP}" | grep -F '$(' >/dev/null; then
   echo "ERROR: unresolved entitlement placeholder detected in signed app" >&2
   exit 1
 fi
 
-if ! printf '%s\n' "${ENT_DUMP}" | grep -Fq '"com.apple.security.app-sandbox" => true'; then
+if ! printf '%s\n' "${ENT_DUMP}" | grep -F '"com.apple.security.app-sandbox" => true' >/dev/null; then
   echo "ERROR: app sandbox is not enabled" >&2
   exit 1
 fi
 
-if ! printf '%s\n' "${ENT_DUMP}" | grep -Fq '"com.apple.security.files.user-selected.read-write" => true'; then
+if ! printf '%s\n' "${ENT_DUMP}" | grep -F '"com.apple.security.files.user-selected.read-write" => true' >/dev/null; then
   echo "ERROR: user-selected-files read-write entitlement is not enabled" >&2
   exit 1
 fi
 
-if printf '%s\n' "${ENT_DUMP}" | grep -Fq '"com.apple.security.get-task-allow" => true'; then
+if printf '%s\n' "${ENT_DUMP}" | grep -F '"com.apple.security.get-task-allow" => true' >/dev/null; then
   echo "ERROR: get-task-allow must be disabled for release builds" >&2
   exit 1
 fi
 
-if printf '%s\n' "${ENT_DUMP}" | grep -Fq '"com.apple.security.cs.disable-library-validation" => true'; then
+if printf '%s\n' "${ENT_DUMP}" | grep -F '"com.apple.security.cs.disable-library-validation" => true' >/dev/null; then
   echo "ERROR: library validation must stay enabled" >&2
   exit 1
 fi
@@ -78,7 +78,7 @@ if [[ ! -s "${APP_PATH}/Contents/Resources/Sodium-Licenses.txt" ]]; then
 fi
 
 CODE_SIGN_DV="$(codesign -dv --verbose=4 "${APP_PATH}" 2>&1 || true)"
-if ! printf '%s\n' "${CODE_SIGN_DV}" | grep -Eq 'Runtime Version|flags=.*runtime'; then
+if ! printf '%s\n' "${CODE_SIGN_DV}" | grep -E 'Runtime Version|flags=.*runtime' >/dev/null; then
   echo "WARNING: hardened runtime signal not detected in current signature metadata"
 fi
 
@@ -95,6 +95,7 @@ if [[ -d "${SPARKLE_FRAMEWORK_PATH}" ]]; then
     fi
   done
   if [[ "$(plutil -extract SUAllowsPackageUpdates raw "${info_plist}")" != "false" ||
+        "$(plutil -extract SUAllowsKeyRotationBeforeExtraction raw "${info_plist}")" != "false" ||
         "$(plutil -extract SUSignedFeedFailureExpirationInterval raw "${info_plist}")" != "0" ]]; then
     echo "ERROR: Sparkle must reject installer packages and unsigned fallback feeds" >&2
     exit 1
@@ -105,13 +106,24 @@ if [[ -d "${SPARKLE_FRAMEWORK_PATH}" ]]; then
       exit 1
     fi
 
-    if xattr -lr "${helper_path}" 2>/dev/null | grep -Fq 'com.apple.quarantine'; then
+    if xattr -lr "${helper_path}" 2>/dev/null | grep -F 'com.apple.quarantine' >/dev/null; then
       echo "ERROR: Sparkle helper still has quarantine attribute: ${helper_path}" >&2
       exit 1
     fi
   done
 
   if [[ "${BUILT_LOCALLY}" != "1" ]]; then
+    if [[ ! -s "${APP_PATH}/Contents/Resources/Sparkle-Licenses.txt" ]]; then
+      echo "ERROR: missing Sparkle licensing notices" >&2
+      exit 1
+    fi
+    pin="$(plutil -extract CoPaReMLDSA87Key raw "${info_plist}")"
+    if [[ "${#pin}" != 3456 || ( -n "${COPARE_MLDSA87_PUBLIC_KEY:-}" && "${pin}" != "${COPARE_MLDSA87_PUBLIC_KEY}" ) ]] ||
+       ! LC_ALL=C grep -aqF 'CoPaReArchiveSeal' "${SPARKLE_AUTOUPDATE_PATH}"; then
+      echo "ERROR: missing ML-DSA-87 installer or unexpected pin" >&2
+      exit 1
+    fi
+    for arch in arm64 x86_64; do lipo "${SPARKLE_AUTOUPDATE_PATH}" -verify_arch "${arch}"; done
     expected_app_id="6246LWZM9N.io.copare.app"
     if [[ ! -s "${APP_PATH}/Contents/embedded.provisionprofile" ||
           "$(plutil -extract 'com\.apple\.application-identifier' raw "${ENT_TMP}")" != "${expected_app_id}" ||
@@ -121,7 +133,7 @@ if [[ -d "${SPARKLE_FRAMEWORK_PATH}" ]]; then
       exit 1
     fi
     AUTOUPDATE_SIGN_DV="$(codesign -dv --verbose=4 "${SPARKLE_AUTOUPDATE_PATH}" 2>&1 || true)"
-    if ! printf '%s\n' "${AUTOUPDATE_SIGN_DV}" | grep -Fq 'Authority=Developer ID Application:'; then
+    if ! printf '%s\n' "${AUTOUPDATE_SIGN_DV}" | grep -F 'Authority=Developer ID Application:' >/dev/null; then
       echo "ERROR: Autoupdate is not signed with a Developer ID Application certificate" >&2
       exit 1
     fi
@@ -135,8 +147,9 @@ echo "- get-task-allow: false"
 if [[ -d "${SPARKLE_FRAMEWORK_PATH}" ]]; then
   echo "- sparkle helper quarantine: none"
   if [[ "${BUILT_LOCALLY}" == "1" ]]; then
-    echo "- sparkle autoupdate signer: skipped for local build"
+    echo "- unpackaged build, updater disabled"
   else
     echo "- sparkle autoupdate signer: Developer ID Application"
+    echo "- ML-DSA-87 pin and installer present"
   fi
 fi

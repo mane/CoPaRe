@@ -52,6 +52,38 @@ final class CoPaReUITests: XCTestCase {
     }
 
     @MainActor
+    func testBackupRequiresSeparateAcknowledgementsAndHidesSecrets() {
+        let app = launchIsolatedApplication()
+        createSnippet(in: app, title: "Test backup", body: "Temporary data", tags: "")
+        app.typeKey(",", modifierFlags: .command)
+        let create = app.buttons["Create Encrypted Backup…"]
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        create.click()
+        let generate = app.buttons["Generate and Show Password"]
+        XCTAssertTrue(generate.waitForExistence(timeout: 5))
+        generate.click()
+        let save = app.buttons["Save Backup…"]
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertTrue(app.buttons["Hide Backup password"].exists)
+        app.buttons["Generate and Show Recovery Key"].click()
+        XCTAssertTrue(app.buttons["Show Backup password"].exists)
+        XCTAssertTrue(app.buttons["Hide Recovery key"].exists)
+        app.checkBoxes["I stored this key separately from my backup."].click()
+        XCTAssertTrue(app.buttons["Show Recovery key"].exists)
+        XCTAssertFalse(save.isEnabled)
+        app.checkBoxes["I saved the password, including all hyphens."].click()
+        XCTAssertTrue(save.isEnabled)
+        app.buttons["Cancel"].click()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        app.buttons["Restore Encrypted Backup…"].click()
+        let recovery = app.radioButtons["Recovery Key"]
+        XCTAssertTrue(recovery.waitForExistence(timeout: 5))
+        recovery.click()
+        XCTAssertFalse(app.buttons["Choose Backup…"].isEnabled)
+        app.buttons["Cancel"].click()
+    }
+
+    @MainActor
     func testSnippetCanBeCreatedEditedAndRevealed() throws {
         let app = launchIsolatedApplication()
         createSnippet(in: app, title: "Original snippet", body: "Original body", tags: "original")
@@ -154,6 +186,9 @@ final class CoPaReUITests: XCTestCase {
         app.launchEnvironment["COPARE_UI_TESTS"] = "1"
         app.launch()
         XCTAssertTrue(app.windows["CoPaRe"].waitForExistence(timeout: 5))
+        // The menu-bar app can finish launching behind the previous window.
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         return app
     }
 

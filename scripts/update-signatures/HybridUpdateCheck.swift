@@ -25,36 +25,36 @@ private struct Version: Comparable {
 
 private struct Signatures {
     var ed25519: Data
-    var mlDSA65: Data
+    var mlDSA87: Data
 }
 
 private struct Pins {
     let classical: Curve25519.Signing.PublicKey
-    let quantum: MLDSA65.PublicKey
+    let quantum: MLDSA87.PublicKey
 
     var fingerprint: Data {
-        var bytes = Data("CoPaRe/update-keys/Ed25519+ML-DSA-65/v1".utf8)
+        var bytes = Data("CoPaRe/update-keys/Ed25519+ML-DSA-87/v1".utf8)
         bytes.appendField(classical.rawRepresentation)
         bytes.appendField(quantum.rawRepresentation)
-        return Data(SHA256.hash(data: bytes))
+        return Data(SHA512.hash(data: bytes))
     }
 
     func accepts(_ signatures: Signatures, over bytes: Data) -> Bool {
         classical.isValidSignature(signatures.ed25519, for: bytes)
-            && quantum.isValidSignature(signatures.mlDSA65, for: bytes)
+            && quantum.isValidSignature(signatures.mlDSA87, for: bytes)
     }
 }
 
 private struct TestSigner {
     private let classical = Curve25519.Signing.PrivateKey()
-    private let quantum: MLDSA65.PrivateKey
+    private let quantum: MLDSA87.PrivateKey
 
-    init() throws { quantum = try MLDSA65.PrivateKey() }
+    init() throws { quantum = try MLDSA87.PrivateKey() }
 
     var pins: Pins { Pins(classical: classical.publicKey, quantum: quantum.publicKey) }
 
     func sign(_ bytes: Data) throws -> Signatures {
-        try Signatures(ed25519: classical.signature(for: bytes), mlDSA65: quantum.signature(for: bytes))
+        try Signatures(ed25519: classical.signature(for: bytes), mlDSA87: quantum.signature(for: bytes))
     }
 }
 
@@ -71,7 +71,7 @@ private struct Manifest {
     // Integer fields are fixed-width big-endian. All variable-length fields
     // are length-prefixed. The domain fixes the required algorithm suite.
     var signedBytes: Data {
-        var bytes = Data("CoPaRe/update/Ed25519+ML-DSA-65/SHA-256/v1".utf8)
+        var bytes = Data("CoPaRe/update/Ed25519+ML-DSA-87/SHA-512/v1".utf8)
         bytes.appendField(Data(bundle.utf8))
         bytes.appendField(Data(channel.utf8))
         for number in [version.major, version.minor, version.patch, build, signerEpoch] {
@@ -98,7 +98,7 @@ private struct Trust {
     ) -> Trust? {
         guard manifest.bundle == "io.copare.app", manifest.channel == "github",
               manifest.version >= version, manifest.build > build,
-              manifest.archiveDigest == Data(SHA256.hash(data: archive)),
+              manifest.archiveDigest == Data(SHA512.hash(data: archive)),
               manifest.signerEpoch == epoch, manifest.signerID == pins.fingerprint,
               pins.accepts(signatures, over: manifest.signedBytes) else { return nil }
 
@@ -130,7 +130,7 @@ private func run() throws {
     let version = Version(major: 1, minor: 6, patch: 0)
     let initial = Trust(pins: current.pins, epoch: 1, version: oldVersion, build: 22)
     let archive = Data("synthetic archive bytes".utf8)
-    let manifest = Manifest(version: version, build: 23, archiveDigest: Data(SHA256.hash(data: archive)),
+    let manifest = Manifest(version: version, build: 23, archiveDigest: Data(SHA512.hash(data: archive)),
                             signerEpoch: 1, signerID: current.pins.fingerprint)
     let signatures = try current.sign(manifest.signedBytes)
     try check(initial.verified(manifest, archive: archive, signatures: signatures) != nil, "both pinned signatures")
@@ -138,10 +138,10 @@ private func run() throws {
 
     let other = try unrelated.sign(manifest.signedBytes)
     for (label, invalid) in [
-        ("missing Ed25519", Signatures(ed25519: Data(), mlDSA65: signatures.mlDSA65)),
-        ("missing ML-DSA", Signatures(ed25519: signatures.ed25519, mlDSA65: Data())),
-        ("wrong Ed25519", Signatures(ed25519: other.ed25519, mlDSA65: signatures.mlDSA65)),
-        ("wrong ML-DSA", Signatures(ed25519: signatures.ed25519, mlDSA65: other.mlDSA65))
+        ("missing Ed25519", Signatures(ed25519: Data(), mlDSA87: signatures.mlDSA87)),
+        ("missing ML-DSA", Signatures(ed25519: signatures.ed25519, mlDSA87: Data())),
+        ("wrong Ed25519", Signatures(ed25519: other.ed25519, mlDSA87: signatures.mlDSA87)),
+        ("wrong ML-DSA", Signatures(ed25519: signatures.ed25519, mlDSA87: other.mlDSA87))
     ] {
         try check(initial.verified(manifest, archive: archive, signatures: invalid) == nil, label + " rejected")
     }

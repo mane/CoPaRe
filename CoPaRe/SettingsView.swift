@@ -165,7 +165,7 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.bordered)
 
-                    Text("Only loaded snippets are backed up. CoPaRe 1.6 opens both new and older backups. Use 1.6 or later on the destination Mac and keep your password safe.")
+                    Text("Only loaded snippets are backed up. New backups require CoPaRe 1.7 or later. You can also restore backups from 1.5 and 1.6.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 

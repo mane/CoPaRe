@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import LocalAuthentication
+import Testing
 @testable import CoPaRe
 
 /// Every test gets a private pasteboard, defaults domain, vault path, and key store.
@@ -59,6 +60,18 @@ final class IsolatedClipboardFixture {
             // Snapshot AES-GCM encryption and authenticated restoration remain real.
             rotateSessionKey: {}
         )
+    }
+
+    // The writer syncs and atomically renames the vault on a separate actor.
+    // Yielding the main actor a fixed number of times can finish before disk I/O.
+    func waitForVaultSave() async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        while clock.now < deadline, checkpointStore.exists || !FileManager.default.fileExists(atPath: fileURL.path) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(!checkpointStore.exists)
+        try #require(FileManager.default.fileExists(atPath: fileURL.path))
     }
 
     isolated deinit {

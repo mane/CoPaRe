@@ -121,9 +121,13 @@ struct ClipboardFeatureTests {
         #expect(item.tags == ["work"])
         #expect(item.isPinned)
         #expect(item.decryptedPayload()?.plainText == "unsaved edit")
-        for _ in 0..<100 where fixture.checkpointStore.exists { await Task.yield() }
-        #expect(!fixture.checkpointStore.exists)
-        #expect(await recoveredStore.loadSnippetRecords()?.first?.id == id)
+        try await fixture.waitForVaultSave()
+        let persisted = try #require(await recoveredStore.loadSnippetRecords()?.first)
+        #expect(persisted.id == id)
+        #expect(persisted.preview == item.preview)
+        #expect(persisted.tags == item.tags)
+        #expect(persisted.pinnedAt == item.pinnedAt)
+        #expect(persisted.body == "unsaved edit")
     }
 
     @Test func wipeRemovesPendingRecoveryAndInvokesSnapshotKeyDeletion() async throws {

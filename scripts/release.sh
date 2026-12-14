@@ -43,6 +43,7 @@ Options:
 Environment variable equivalents:
   SIGN_IDENTITY, NOTARY_PROFILE, VERSION, INSTALL_PATH, SKIP_NOTARIZE=1, SKIP_INSTALL=0, CLEAN_BUILD=0
   SPARKLE_KEY_ACCOUNT, SPARKLE_DOWNLOAD_URL_PREFIX
+  COPARE_MLDSA87_KEY_FILE, COPARE_MLDSA87_PUBLIC_KEY (required, see scripts/update-signatures)
 USAGE
 }
 
@@ -101,6 +102,16 @@ if [[ "${SKIP_NOTARIZE}" != "1" && -z "${NOTARY_PROFILE}" ]]; then
   echo "Error: --notary-profile is required unless --skip-notarize is set." >&2
   exit 1
 fi
+
+if [[ -z "${COPARE_MLDSA87_PUBLIC_KEY:-}" || -z "${COPARE_MLDSA87_KEY_FILE:-}" ]]; then
+  echo "Error: set the approved ML-DSA-87 public key and private key path before building." >&2
+  exit 1
+fi
+case "$(realpath "${COPARE_MLDSA87_KEY_FILE}")" in
+  "${ROOT_DIR}"/*|"")
+    echo "Error: keep the ML-DSA-87 private key outside this repository." >&2
+    exit 1 ;;
+esac
 
 if [[ "${SKIP_INSTALL}" != "1" ]]; then
   case "${INSTALL_PATH}" in
@@ -308,12 +319,28 @@ TEAM_ID="6246LWZM9N"
 BUNDLE_ID="io.copare.app"
 
 echo "[1/11] Archive and export ${APP_NAME} with a Developer ID profile"
+SIGNATURES="${ROOT_DIR}/scripts/update-signatures"
+SIGNER="${DEVELOPER_ID_DIR}/sign-update"
+xcrun swiftc -O -D COPARE_SIGNER -target "$(uname -m)-apple-macos26.2" \
+  "${SIGNATURES}/ArchiveSeal.swift" "${SIGNATURES}/SigningTool.swift" -o "${SIGNER}"
+if [[ "$("${SIGNER}" public "${COPARE_MLDSA87_KEY_FILE}")" != "${COPARE_MLDSA87_PUBLIC_KEY}" ]]; then
+  echo "Error: the signing key does not match the approved ML-DSA-87 public key." >&2
+  exit 1
+fi
 actions=(archive)
 if [[ "${CLEAN_BUILD}" == "1" ]]; then actions=(clean archive); fi
 xcodebuild -project "${ROOT_DIR}/${PROJECT_FILE}" -scheme "${SCHEME}" \
   -configuration "${CONFIGURATION}" -destination 'generic/platform=macOS' \
   -derivedDataPath "${DERIVED_DATA_DIR}" -archivePath "${ARCHIVE}" \
-  CODE_SIGNING_ALLOWED=NO "${actions[@]}"
+  -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO "${actions[@]}"
+
+# Install into a private archive only. Leave the SwiftPM artifact unmodified.
+ARCHIVED_APP="${ARCHIVE}/Products/Applications/${APP_NAME}.app"
+"${SIGNATURES}/build-installer.sh" "${DERIVED_DATA_DIR}/SourcePackages/checkouts/Sparkle" \
+  "${DEVELOPER_ID_DIR}/installer" "${DEVELOPER_ID_DIR}/Autoupdate"
+git -C "${DERIVED_DATA_DIR}/SourcePackages/checkouts/Sparkle" --no-replace-objects show HEAD:LICENSE \
+  > "${ARCHIVED_APP}/Contents/Resources/Sparkle-Licenses.txt"
+"${SIGNATURES}/stage-installer.sh" "${ARCHIVED_APP}" "${DEVELOPER_ID_DIR}/Autoupdate"
 
 # Describe the private Keychain group on the intermediate archive. Only the
 # Xcode Developer ID export may be staged. It provisions the group without
@@ -369,12 +396,14 @@ echo "[4/11] Create Sparkle update archive ${ZIP_NAME}"
 # Keep unverified output separate from all previous release artifacts.
 TEMP_APPCAST_DIR="$(mktemp -d "${BUILD_DIR}/appcast.XXXXXX")"
 ditto -c -k --sequesterRsrc --keepParent "${STAGED_APP_PATH}" "${TEMP_APPCAST_DIR}/${ZIP_NAME}"
+"${SIGNER}" sign "${COPARE_MLDSA87_KEY_FILE}" "${TEMP_APPCAST_DIR}/${ZIP_NAME}" "${STAGED_APP_PATH}"
 
 echo "[5/11] Generate and verify Sparkle appcast and archive"
 "${GENERATE_APPCAST_BIN}" \
   --account "${SPARKLE_KEY_ACCOUNT}" \
   --download-url-prefix "${SPARKLE_DOWNLOAD_URL_PREFIX}" \
   "${TEMP_APPCAST_DIR}"
+"${SIGNER}" verify "${TEMP_APPCAST_DIR}/${ZIP_NAME}" "${STAGED_APP_PATH}"
 swift "${ROOT_DIR}/scripts/verify-appcast.swift" \
   "${TEMP_APPCAST_DIR}/appcast.xml" "${TEMP_APPCAST_DIR}/${ZIP_NAME}" \
   "${STAGED_APP_PATH}" "${RELEASE_VERSION}" "${SPARKLE_DOWNLOAD_URL_PREFIX}"

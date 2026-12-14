@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 #if !APP_STORE
+import CryptoKit
 import OSLog
 import Sparkle
 #endif
@@ -43,22 +44,28 @@ final class AppUpdateChecker: ObservableObject {
 #else
 @MainActor
 final class AppUpdateChecker: NSObject, ObservableObject {
-    @Published private(set) var canCheckForUpdates = true
-    @Published private(set) var automaticallyChecksForUpdates = true
+    @Published private(set) var canCheckForUpdates = false
+    @Published private(set) var automaticallyChecksForUpdates = false
     @Published private(set) var automaticallyDownloadsUpdates = false
     @Published private(set) var allowsAutomaticUpdates = false
     @Published private(set) var isSessionInProgress = false
 
     private let logger = Logger(subsystem: "io.copare.app", category: "updates")
-    private let updaterController: SPUStandardUpdaterController
+    private let updaterController: SPUStandardUpdaterController?
     private var cancellables = Set<AnyCancellable>()
 
     init(startUpdater: Bool = true) {
-        let controller = SPUStandardUpdaterController(startingUpdater: startUpdater, updaterDelegate: nil, userDriverDelegate: nil)
+        // Only release packaging installs the additional verifier and its public key.
+        // Never start the stock Sparkle installer in an unpackaged build.
+        guard startUpdater, Self.hasVerifiedInstaller(in: .main) else {
+            updaterController = nil
+            super.init()
+            return
+        }
+        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
         self.updaterController = controller
         super.init()
 
-        guard startUpdater else { return }
         bind(to: controller.updater)
 
         if controller.updater.automaticallyChecksForUpdates {
@@ -79,26 +86,41 @@ final class AppUpdateChecker: NSObject, ObservableObject {
     }
 
     var supportsInAppUpdates: Bool {
-        return true
+        updaterController != nil
+    }
+
+    // Detect a missing packaging step. The signed app bundle protects these
+    // resources, and the installer itself verifies every downloaded archive.
+    private static func hasVerifiedInstaller(in bundle: Bundle) -> Bool {
+        guard let pin = bundle.infoDictionary?["CoPaReMLDSA87Key"] as? String,
+              let raw = Data(base64Encoded: pin),
+              (try? MLDSA87.PublicKey(rawRepresentation: raw)) != nil,
+              let helper = bundle.privateFrameworksURL?.appendingPathComponent("Sparkle.framework/Versions/B/Autoupdate"),
+              let executable = try? Data(contentsOf: helper, options: .mappedIfSafe) else { return false }
+        return executable.range(of: Data("CoPaReArchiveSeal".utf8)) != nil
     }
 
     var statusSummary: String {
+        guard supportsInAppUpdates else {
+            return "This build lacks the verified update installer. Get the signed release from GitHub to enable updates."
+        }
         if isSessionInProgress {
             return "Sparkle is processing the current update session."
         }
 
         if automaticallyChecksForUpdates {
-            return "Automatic update checks are enabled. Releases are validated with a signed appcast, EdDSA signatures, and code signing before installation."
+            return "Automatic checks are enabled. Updates require Ed25519 and ML-DSA-87 signatures, plus Apple code signing."
         }
 
         return "Automatic update checks are disabled. You can still run a manual, verified update check at any time."
     }
 
     func checkForUpdates() {
-        updaterController.checkForUpdates(nil)
+        updaterController?.checkForUpdates(nil)
     }
 
     func setAutomaticallyChecks(_ enabled: Bool) {
+        guard let updaterController else { return }
         updaterController.updater.automaticallyChecksForUpdates = enabled
         if !enabled {
             updaterController.updater.automaticallyDownloadsUpdates = false
@@ -106,7 +128,7 @@ final class AppUpdateChecker: NSObject, ObservableObject {
     }
 
     func setAutomaticallyDownloads(_ enabled: Bool) {
-        guard allowsAutomaticUpdates else {
+        guard allowsAutomaticUpdates, let updaterController else {
             return
         }
 

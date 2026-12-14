@@ -38,6 +38,24 @@ struct EncryptedSnippetTransferTests {
         #expect(fixture.manager.items.map(\.id) == existingIDs)
     }
 
+    @Test func wrongRecoveryKeyLeavesFileAndExistingSnippetsUntouched() async throws {
+        let source = try IsolatedClipboardFixture()
+        source.manager.addSnippet(title: "Private", body: "private body")
+        let url = source.directory.appendingPathComponent("recoverable.encrypted.json")
+        let key = try EncryptedSnippetBackup.generatePassword()
+        try await source.manager.exportEncryptedSnippets(to: url, password: password, recoveryKey: key)
+        let original = try Data(contentsOf: url)
+        let destination = try IsolatedClipboardFixture()
+        destination.manager.addSnippet(title: "Keep", body: "already here")
+        let existingIDs = destination.manager.items.map(\.id)
+        let otherKey = try EncryptedSnippetBackup.generatePassword()
+        await #expect(throws: EncryptedSnippetBackupError.authenticationFailed) {
+            try await destination.manager.importEncryptedSnippets(from: url, password: otherKey, usingRecoveryKey: true)
+        }
+        #expect(destination.manager.items.map(\.id) == existingIDs)
+        #expect(try Data(contentsOf: url) == original)
+    }
+
     @Test func cancelledExportNeverReplacesAnExistingDestination() async throws {
         let fixture = try IsolatedClipboardFixture()
         fixture.manager.addSnippet(title: "Example", body: "private body")

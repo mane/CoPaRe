@@ -69,18 +69,23 @@ struct SnippetCheckpointStoreTests {
         #expect(store.exists)
     }
 
-    @Test func legacyCheckpointRemainsReadableAndIsReplacedBySeparatedKeys() throws {
+    @Test(arguments: [1, 2])
+    func legacyCheckpointRemainsReadableAndIsReplacedBySeparatedKeys(version: Int) throws {
         let store = try makeStore()
         defer { try? FileManager.default.removeItem(at: store.fileURL.deletingLastPathComponent()) }
         try FileManager.default.createDirectory(at: store.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let root = SymmetricKey(size: .bits256)
         let original = SnippetCheckpointStore.Checkpoint(records: [record()], deletedIDs: [UUID()])
-        let oldBox = try AES.GCM.seal(
-            JSONEncoder().encode(original), using: root,
-            authenticating: Data("CoPaRe pending user snippets\n1".utf8)
+        let oldNonce = AES.GCM.Nonce()
+        let oldMetadata = Data("CoPaRe pending user snippets\n\(version)".utf8)
+        let oldKey = version == 1 ? root : HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: root, salt: oldNonce.withUnsafeBytes { Data($0) },
+            info: oldMetadata, outputByteCount: 32
         )
+        let oldBox = try AES.GCM.seal(JSONEncoder().encode(original), using: oldKey,
+                                      nonce: oldNonce, authenticating: oldMetadata)
         let legacy = try JSONSerialization.data(withJSONObject: [
-            "version": 1, "sealed": try #require(oldBox.combined).base64EncodedString()
+            "version": version, "sealed": try #require(oldBox.combined).base64EncodedString()
         ])
         try legacy.write(to: store.fileURL)
         #expect(try store.load(using: root) == original)
@@ -89,7 +94,7 @@ struct SnippetCheckpointStoreTests {
         #expect(try store.load(using: root) == original)
         let data = try Data(contentsOf: store.fileURL)
         let envelope = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(envelope["version"] as? Int == 2)
+        #expect(envelope["version"] as? Int == 3)
         let encoded = try #require(envelope["sealed"] as? String)
         let box = try AES.GCM.SealedBox(combined: #require(Data(base64Encoded: encoded)))
         let snapshotKey = LockKeyDerivation.snapshotKey(from: root, nonce: box.nonce)
@@ -97,8 +102,21 @@ struct SnippetCheckpointStoreTests {
             try AES.GCM.open(box, using: snapshotKey, authenticating: LockKeyDerivation.checkpointMetadata)
         }
         let checkpointKey = LockKeyDerivation.checkpointKey(from: root, nonce: box.nonce)
+        let expected = HKDF<SHA512>.deriveKey(
+            inputKeyMaterial: root, salt: box.nonce.withUnsafeBytes { Data($0) },
+            info: Data("CoPaRe pending user snippets\n3".utf8), outputByteCount: 32
+        )
+        #expect(checkpointKey == expected)
+        #expect(snapshotKey == HKDF<SHA512>.deriveKey(
+            inputKeyMaterial: root, salt: box.nonce.withUnsafeBytes { Data($0) },
+            info: Data("CoPaRe locked session\n3".utf8), outputByteCount: 32
+        ))
         #expect(checkpointKey != LockKeyDerivation.vaultKey(from: root, nonce: box.nonce))
         #expect(checkpointKey != LockKeyDerivation.checkpointKey(from: root, nonce: AES.GCM.Nonce()))
+        var downgraded = envelope
+        downgraded["version"] = version
+        try JSONSerialization.data(withJSONObject: downgraded).write(to: store.fileURL)
+        #expect(throws: SnippetCheckpointError.authenticationFailed) { try store.load(using: root) }
     }
 
     @Test func futureMalformedAndOversizedFilesRemainAvailableForRecovery() throws {
@@ -106,8 +124,8 @@ struct SnippetCheckpointStoreTests {
         defer { try? FileManager.default.removeItem(at: store.fileURL.deletingLastPathComponent()) }
         try FileManager.default.createDirectory(at: store.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let key = SymmetricKey(size: .bits256)
-        try Data(#"{"version":3}"#.utf8).write(to: store.fileURL)
-        #expect(throws: SnippetCheckpointError.unsupportedVersion(3)) { try store.load(using: key) }
+        try Data(#"{"version":4}"#.utf8).write(to: store.fileURL)
+        #expect(throws: SnippetCheckpointError.unsupportedVersion(4)) { try store.load(using: key) }
         try Data("not JSON".utf8).write(to: store.fileURL)
         #expect(throws: SnippetCheckpointError.invalidCheckpoint) { try store.load(using: key) }
         let handle = try FileHandle(forWritingTo: store.fileURL)

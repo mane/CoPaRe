@@ -91,7 +91,7 @@ struct SnippetStoreTests {
         #expect(await fixture.store.saveSnippets([original], requireUserPresence: false, generation: 1))
         #expect(await fixture.store.saveSnippets([original], requireUserPresence: true, generation: 2))
         #expect(fixture.keys.keyCount == 1)
-        #expect(try fixture.keys.read("io.copare.app.snippets.v2", at: .dataProtection) == nil)
+        #expect(try fixture.keys.read("io.copare.app.snippets.v3", at: .dataProtection) == nil)
         #expect(await fixture.store.loadSnippetRecords() == [original])
 
         #expect(await fixture.store.saveSnippets([], requireUserPresence: true, generation: 3))
@@ -155,6 +155,108 @@ struct SnippetStoreTests {
         return try JSONSerialization.data(withJSONObject: envelope)
     }
 
+    // Independent encoder for the 1.6 vault. Preserve its exact purpose,
+    // timestamp representation and HKDF-SHA-256 even as the writer evolves.
+    private func v2Archive(_ original: SnippetPersistenceRecord, root: SymmetricKey, service: String) throws -> Data {
+        let savedAt = 123456789.5
+        let nonce = AES.GCM.Nonce()
+        let salt = nonce.withUnsafeBytes { Data($0) }
+        let key = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: root, salt: salt, info: Data("CoPaRe saved snippets\n2".utf8), outputByteCount: 32
+        )
+        let aad = Data("CoPaRe snippet vault\n2\nAES-256-GCM\n\(service)\n\(savedAt.bitPattern)".utf8)
+        let sealed = try AES.GCM.seal(JSONEncoder().encode([original]), using: key, nonce: nonce, authenticating: aad)
+        return try JSONSerialization.data(withJSONObject: [
+            "version": 2, "keyService": service, "savedAt": savedAt,
+            "nonce": salt.base64EncodedString(), "ciphertext": sealed.ciphertext.base64EncodedString(),
+            "tag": sealed.tag.base64EncodedString()
+        ])
+    }
+
+    @Test(arguments: [false, true])
+    func v2VaultRotatesRootAndPreservesProtectionAndContents(protected: Bool) async throws {
+        let f = try IsolatedClipboardFixture()
+        let base = protected ? "io.copare.app.snippets.protected" : "io.copare.app.snippets"
+        let oldRoot = SymmetricKey(size: .bits256)
+        let original = record(body: "  Long-lived snippet 🗃️\nČé\n")
+        let bytes = try v2Archive(original, root: oldRoot, service: base + ".v2")
+        try bytes.write(to: f.fileURL)
+        f.keys.install(oldRoot, for: base + ".v2")
+        #expect(await f.store.requiresAuthenticationForDeletion() == protected)
+        #expect(await f.store.loadSnippetRecords() == [original])
+        #expect(await f.store.requiresMigration)
+        if protected {
+            #expect(await !f.store.saveSnippets([original], requireUserPresence: false, generation: 1))
+        }
+        #expect(try Data(contentsOf: f.fileURL) == bytes)
+        #expect(f.keys.keyCount == 1)
+        try #require(await f.store.saveSnippets([original], requireUserPresence: protected, generation: 2))
+        #expect(try f.keys.read(base + ".v2", at: .dataProtection) == nil)
+        let newRoot = try #require(try f.keys.read(base + ".v3", at: .dataProtection))
+        #expect(newRoot != oldRoot)
+        #expect(f.keys.keyCount == 1)
+        let restarted = SnippetStore(fileURL: f.fileURL, keyOperations: f.keys.operations)
+        #expect(await restarted.loadSnippetRecords() == [original])
+        #expect(await !restarted.requiresMigration)
+        #expect(await restarted.requiresAuthenticationForDeletion() == protected)
+
+        struct Archive: Decodable {
+            let version: Int
+            let keyService: String
+            let savedAt: Date
+            let nonce, ciphertext, tag: Data
+        }
+        let archive = try JSONDecoder().decode(Archive.self, from: Data(contentsOf: f.fileURL))
+        #expect(archive.version == 3)
+        #expect(archive.keyService == base + ".v3")
+        let nonce = try AES.GCM.Nonce(data: archive.nonce)
+        let box = try AES.GCM.SealedBox(nonce: nonce, ciphertext: archive.ciphertext, tag: archive.tag)
+        let aad = Data("CoPaRe snippet vault\n3\nAES-256-GCM\n\(base).v3\n\(archive.savedAt.timeIntervalSinceReferenceDate.bitPattern)".utf8)
+        let derived = HKDF<SHA512>.deriveKey(
+            inputKeyMaterial: newRoot, salt: archive.nonce, info: Data("CoPaRe saved snippets\n3".utf8), outputByteCount: 32
+        )
+        let plaintext = try AES.GCM.open(box, using: derived, authenticating: aad)
+        #expect(try JSONDecoder().decode([SnippetPersistenceRecord].self, from: plaintext) == [original])
+    }
+
+    @Test func failedRotationPreservesTheOldVaultAndItsKeyForRetry() async throws {
+        let f = try IsolatedClipboardFixture()
+        let service = "io.copare.app.snippets.protected.v2"
+        let oldRoot = SymmetricKey(size: .bits256)
+        let original = record()
+        let bytes = try v2Archive(original, root: oldRoot, service: service)
+        try bytes.write(to: f.fileURL)
+        f.keys.install(oldRoot, for: service)
+        let ops = SnippetKeyOperations(
+            read: f.keys.operations.read,
+            loadOrCreate: { _, _, _ in throw InMemorySnippetKeys.Failure.injected },
+            delete: f.keys.operations.delete
+        )
+        let store = SnippetStore(fileURL: f.fileURL, keyOperations: ops)
+        #expect(await store.loadSnippetRecords() == [original])
+        #expect(await !store.saveSnippets([original], requireUserPresence: true, generation: 1))
+        #expect(try Data(contentsOf: f.fileURL) == bytes)
+        #expect(try f.keys.read(service, at: .dataProtection) == oldRoot)
+        #expect(await store.requiresMigration)
+        #expect(await f.store.loadSnippetRecords() == [original])
+        #expect(await f.store.saveSnippets([original], requireUserPresence: true, generation: 1))
+        #expect(await !f.store.requiresMigration)
+    }
+
+    @Test func secureWipeRemovesEveryVaultKeyGenerationAndProtectionClass() async throws {
+        let f = try IsolatedClipboardFixture()
+        for service in ["io.copare.app.snippets", "io.copare.app.snippets.protected"] {
+            for suffix in ["", ".v2", ".v3"] {
+                for location in [KeychainKeyProvider.Location.legacy, .dataProtection] {
+                    f.keys.install(SymmetricKey(size: .bits256), for: service + suffix, at: location)
+                }
+            }
+        }
+        #expect(f.keys.keyCount == 12)
+        #expect(await f.store.clearSnippetsFile(generation: 1))
+        #expect(f.keys.keyCount == 0)
+    }
+
     @Test(arguments: [false, true])
     func legacyVaultWithConflictingKeysMigratesAfterAuthenticatedRead(protected: Bool) async throws {
         let f = try IsolatedClipboardFixture()
@@ -179,8 +281,8 @@ struct SnippetStoreTests {
         let restarted = SnippetStore(fileURL: f.fileURL, keyOperations: f.keys.operations)
         #expect(await restarted.loadSnippetRecords() == [original])
         let updated = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: f.fileURL)) as? [String: Any])
-        #expect(updated["version"] as? Int == 2)
-        #expect(updated["keyService"] as? String == service + ".v2")
+        #expect(updated["version"] as? Int == 3)
+        #expect(updated["keyService"] as? String == service + ".v3")
     }
 
     @Test func preferenceResetCannotDowngradeAnExistingProtectedVault() async throws {
@@ -192,7 +294,7 @@ struct SnippetStoreTests {
         #expect(try Data(contentsOf: f.fileURL) == bytes)
         #expect(await f.store.saveSnippets([original], requireUserPresence: false, generation: 3, allowProtectionDowngrade: true))
         #expect(await f.store.loadSnippetRecords() == [original])
-        #expect(try f.keys.read("io.copare.app.snippets.protected.v2", at: .dataProtection) == nil)
+        #expect(try f.keys.read("io.copare.app.snippets.protected.v3", at: .dataProtection) == nil)
     }
 
     @Test func unavailableOrWrongKeyNeverCreatesOrReplacesAnExistingVault() async throws {
@@ -211,16 +313,17 @@ struct SnippetStoreTests {
     @Test func vaultBindsTimestampAndProtectionClassEvenForIdenticalRootKeys() async throws {
         let f = try IsolatedClipboardFixture()
         let root = SymmetricKey(size: .bits256)
-        f.keys.install(root, for: "io.copare.app.snippets.v2")
-        f.keys.install(root, for: "io.copare.app.snippets.protected.v2")
+        f.keys.install(root, for: "io.copare.app.snippets.v3")
+        f.keys.install(root, for: "io.copare.app.snippets.protected.v3")
         #expect(await f.store.saveSnippets([record()], requireUserPresence: false, generation: 1))
         let original = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: f.fileURL)) as? [String: Any])
         var modified = original
         modified["savedAt"] = 123.0
         try JSONSerialization.data(withJSONObject: modified).write(to: f.fileURL)
         #expect(await f.store.loadSnippetRecords() == nil)
+        #expect(await f.store.requiresAuthenticationForDeletion())
         modified = original
-        modified["keyService"] = "io.copare.app.snippets.protected.v2"
+        modified["keyService"] = "io.copare.app.snippets.protected.v3"
         try JSONSerialization.data(withJSONObject: modified).write(to: f.fileURL)
         #expect(await f.store.loadSnippetRecords() == nil)
     }

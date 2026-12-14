@@ -6,14 +6,6 @@ import Testing
 
 @MainActor
 struct SecurityRegressionTests {
-    private func waitForSave(_ f: IsolatedClipboardFixture) async throws {
-        for _ in 0..<200 where f.checkpointStore.exists || !FileManager.default.fileExists(atPath: f.fileURL.path) {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        try #require(!f.checkpointStore.exists)
-        try #require(FileManager.default.fileExists(atPath: f.fileURL.path))
-    }
-
     @Test func automaticLockSurvivesFailureAndKeepsLatestLiveEdits() async throws {
         let f = try IsolatedClipboardFixture(persistHistory: true, lockProtection: true)
         await f.manager.unlock()
@@ -39,7 +31,7 @@ struct SecurityRegressionTests {
         try oldRecovery.write(to: f.checkpointStore.fileURL)
         await f.manager.unlock()
         #expect(f.manager.item(with: id)?.decryptedPayload()?.plainText == "Newer edit")
-        try await waitForSave(f)
+        try await f.waitForVaultSave()
         #expect(await f.store.loadSnippetRecords()?.first?.body == "Newer edit")
     }
 
@@ -50,7 +42,7 @@ struct SecurityRegressionTests {
             snapshotKeyDeleter: { deletions += 1 }, authenticateForAction: { _, _ in prompts += 1; return false })
         await f.manager.unlock()
         let id = try #require(f.manager.addSnippet(title: "Example", body: "Synthetic only"))
-        try await waitForSave(f)
+        try await f.waitForVaultSave()
         try #require(f.manager.lockAutomatically())
         let vault = try Data(contentsOf: f.fileURL)
         let recovery = try Data(contentsOf: f.checkpointStore.fileURL)
@@ -81,7 +73,7 @@ struct SecurityRegressionTests {
             authenticateForAction: { _, _ in prompts += 1; return false })
         await f.manager.unlock()
         _ = f.manager.addSnippet(title: "Example", body: "Example snippet")
-        try await waitForSave(f)
+        try await f.waitForVaultSave()
         let vault = try Data(contentsOf: f.fileURL)
         let json = f.directory.appendingPathComponent("private.json")
         f.settings.persistHistory = false
@@ -102,7 +94,7 @@ struct SecurityRegressionTests {
             authenticateForAction: { _, _ in await withCheckedContinuation { completion = $0 } })
         await f.manager.unlock()
         _ = f.manager.addSnippet(title: "Example", body: "Synthetic only")
-        try await waitForSave(f)
+        try await f.waitForVaultSave()
         let operation = Task { await f.manager.disablePersistence() }
         for _ in 0..<200 where completion == nil { await Task.yield() }
         let answer = try #require(completion)
@@ -121,7 +113,7 @@ struct SecurityRegressionTests {
             authenticateForAction: { _, _ in prompts += 1; return true })
         await f.manager.unlock()
         let id = try #require(f.manager.addSnippet(title: "Example", body: "Example snippet"))
-        try await waitForSave(f)
+        try await f.waitForVaultSave()
         await f.manager.disablePersistence()
         #expect(prompts == 1)
         #expect(!f.settings.persistHistory)
@@ -241,7 +233,7 @@ struct SecurityRegressionTests {
             authenticateForAction: { _, _ in prompts += 1; return true })
         await f.manager.unlock()
         let id = try #require(f.manager.addSnippet(title: "Synthetic only", body: "Example text"))
-        try await waitForSave(f)
+        try await f.waitForVaultSave()
         let path = f.directory.appendingPathComponent("plain.json")
         try await f.manager.exportSnippets(to: path)
         #expect(try SnippetTransfer.read(from: path).snippets.first?.body == "Example text")

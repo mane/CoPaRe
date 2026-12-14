@@ -926,14 +926,14 @@ final class ClipboardManager: ObservableObject {
         try SnippetTransfer.write(makeSnippetTransferDocument(), to: url)
     }
 
-    func exportEncryptedSnippets(to url: URL, password: String) async throws {
+    func exportEncryptedSnippets(to url: URL, password: String, recoveryKey: String? = nil) async throws {
         try validateTransferAvailability()
         let generation = vaultOperationGeneration
         let revision = contentRevision
-        // Derive only the password key in the worker. Snippets stay encrypted
+        // Prepare the key material in the worker. Snippets stay encrypted
         // throughout this suspension, including if lock/wipe occurs meanwhile.
         let worker = Task.detached(priority: .userInitiated) {
-            try EncryptedSnippetBackup.prepareEncryption(password: password)
+            try EncryptedSnippetBackup.prepareEncryption(password: password, recoveryKey: recoveryKey)
         }
         let context = try await withTaskCancellationHandler {
             try await worker.value
@@ -944,13 +944,15 @@ final class ClipboardManager: ObservableObject {
     }
 
     @discardableResult
-    func importEncryptedSnippets(from url: URL, password: String) async throws -> Int {
+    func importEncryptedSnippets(from url: URL, password: String, usingRecoveryKey: Bool = false) async throws -> Int {
         try validateTransferAvailability()
         let generation = vaultOperationGeneration
         let revision = contentRevision
         let worker = Task.detached(priority: .userInitiated) {
             let data = try EncryptedSnippetBackup.read(from: url)
-            return try EncryptedSnippetBackup.prepareDecryption(data: data, password: password)
+            return try EncryptedSnippetBackup.prepareDecryption(
+                data: data, password: password, usingRecoveryKey: usingRecoveryKey
+            )
         }
         let context = try await withTaskCancellationHandler {
             try await worker.value
@@ -1972,7 +1974,7 @@ final class ClipboardManager: ObservableObject {
         }
 
         let snapshot = LockedClipboardSnapshot(
-            version: 2,
+            version: LockKeyDerivation.currentVersion,
             lockedAt: Date(),
             items: snapshotItems
         )
@@ -2096,7 +2098,7 @@ final class ClipboardManager: ObservableObject {
         let decryptedData = try AES.GCM.open(sealedBox, using: LockKeyDerivation.snapshotKey(from: key, nonce: nonce),
                                              authenticating: LockKeyDerivation.snapshotMetadata)
         let snapshot = try JSONDecoder().decode(LockedClipboardSnapshot.self, from: decryptedData)
-        guard snapshot.version == 2 else {
+        guard snapshot.version == LockKeyDerivation.currentVersion else {
             throw CocoaError(.coderReadCorrupt)
         }
 

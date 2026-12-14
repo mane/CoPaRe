@@ -162,7 +162,7 @@ require_no_sparkle_info_keys() {
   local plist="$1"
 
   plutil -lint "${plist}" >/dev/null
-  if plutil -convert xml1 -o - "${plist}" | grep -Eq '<key>SU[^<]*</key>'; then
+  if plutil -convert xml1 -o - "${plist}" | grep -E '<key>(SU[^<]*|CoPaReMLDSA87Key)</key>' >/dev/null; then
     echo "Error: App Store Info.plist contains Sparkle update keys: ${plist}" >&2
     exit 1
   fi
@@ -208,7 +208,7 @@ require_no_sparkle() {
     exit 1
   fi
 
-  if otool -L "${app_path}/Contents/MacOS/${APP_NAME}" | grep -Fq Sparkle; then
+  if otool -L "${app_path}/Contents/MacOS/${APP_NAME}" | grep -F Sparkle >/dev/null; then
     echo "Error: App Store executable still links Sparkle." >&2
     exit 1
   fi
@@ -237,11 +237,11 @@ require_app_store_entitlements_plist() {
     fi
   fi
 
-  if plutil -convert xml1 -o - "${entitlements_path}" 2>/dev/null | grep -Eq '<key>com[.]apple[.]security[.]network[.](client|server)</key>'; then
+  if plutil -convert xml1 -o - "${entitlements_path}" 2>/dev/null | grep -E '<key>com[.]apple[.]security[.]network[.](client|server)</key>' >/dev/null; then
     echo "Error: ${description} includes unnecessary network access." >&2
     return 1
   fi
-  if plutil -convert xml1 -o - "${entitlements_path}" 2>/dev/null | grep -Fq "temporary-exception.mach-lookup"; then
+  if plutil -convert xml1 -o - "${entitlements_path}" 2>/dev/null | grep -F "temporary-exception.mach-lookup" >/dev/null; then
     echo "Error: ${description} still contains Sparkle mach-lookup temporary exceptions." >&2
     return 1
   fi
@@ -302,7 +302,7 @@ warn_if_signing_assets_are_missing() {
   local identities
   identities="$(security find-identity -v -p codesigning || true)"
 
-  if ! printf '%s\n' "${identities}" | grep -Eq "\"(${SIGNING_CERTIFICATE}|Apple Development|Mac Developer|3rd Party Mac Developer Application|Mac App Distribution): .*\\(${TEAM_ID}\\)\""; then
+  if ! printf '%s\n' "${identities}" | grep -E "\"(${SIGNING_CERTIFICATE}|Apple Development|Mac Developer|3rd Party Mac Developer Application|Mac App Distribution): .*\\(${TEAM_ID}\\)\"" >/dev/null; then
     echo "Warning: no local App Store-capable signing identity was found for team ${TEAM_ID}." >&2
     echo "         Use --allow-provisioning-updates with a logged-in Xcode account/API key, or install the certificate/profile first." >&2
   fi
