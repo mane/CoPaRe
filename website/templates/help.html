@@ -1,0 +1,43 @@
+<main class="page-main" id="main">
+  <p class="eyebrow">{{help.label}}</p>
+  <h1>{{help.title}}</h1>
+  <p class="page-lead">{{help.lead}}</p>
+  <div class="support-options">
+    <article class="support-option">
+      <h2>{{help.install}}</h2>
+      <p>{{help.installText}}</p>
+      <p><a href="{{dmg}}">{{get.dmg}}</a> · <a href="{{dmg}}.sha256">{{get.check}}</a></p>
+      <a href="{{store}}">{{get.open}} <span aria-hidden="true">↗</span></a>
+    </article>
+    <article class="support-option">
+      <h2>{{help.issue}}</h2>
+      <p>{{help.issueText}}</p>
+      <a href="{{github}}/issues">{{help.issues}} <span aria-hidden="true">↗</span></a>
+    </article>
+  </div>
+  <section class="content-section">
+    <h2 id="backups">{{help.backups}}</h2>
+    <p class="callout">{{help.compat}}</p>
+    <ol>
+      <li>{{help.step1}}</li>
+      <li>{{help.step2}}</li>
+      <li>{{help.step3}}</li>
+      <li>{{help.step4}}</li>
+      <li>{{help.step5}}</li>
+    </ol>
+    {{backupImage}}
+    <h3>{{help.lost}}</h3>
+    <p>{{help.lostText}}</p>
+  </section>
+  <section class="content-section">
+    <h2>{{faq.label}}</h2>
+    <div class="faq-list">
+      {{faq}}
+    </div>
+  </section>
+  <section class="content-section">
+    <h2>{{help.report}}</h2>
+    <p>{{help.secure}}</p>
+    <p><a href="{{privacy}}">{{privacy.link}}</a> · <a href="{{github}}/blob/main/SECURITY.md">{{help.policy}}</a></p>
+  </section>
+</main>

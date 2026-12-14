@@ -4,139 +4,212 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f7f9fc">
-    <title>CoPaRe — Your clipboard, on your terms.</title>
-    <meta name="description" content="Find recent copies on your Mac, reuse text snippets and copy text from images. CoPaRe 1.6.0 adds stronger encrypted backups and new privacy controls.">
+    <title>CoPaRe 1.7.0 — Private clipboard manager for Mac</title>
+    <meta name="description" content="Find recent copies on your Mac. Save reusable text in an encrypted vault. CoPaRe 1.7.0 adds optional recovery keys for encrypted backups.">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="CoPaRe — Your clipboard, on your terms.">
-    <meta property="og:description" content="A private clipboard manager for Mac with session-only history, encrypted snippets and automatic locking. See what’s new in CoPaRe 1.6.0.">
+    <meta property="og:title" content="CoPaRe 1.7.0 — Private clipboard manager for Mac">
+    <meta property="og:description" content="Find recent copies on your Mac. Save reusable text in an encrypted vault. CoPaRe 1.7.0 adds optional recovery keys for encrypted backups.">
     <meta property="og:url" content="https://copare.it/">
-    <meta property="og:image" content="https://copare.it/assets/optimized/copare-main-1440.webp">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:image" content="https://copare.it/assets/optimized/copare-1.7-history-1440.webp">
+    <meta property="og:image:alt" content="CoPaRe window with example text, link, image and file entries. Content is hidden until you reveal it.">
     <link rel="canonical" href="https://copare.it/">
+    <link rel="alternate" hreflang="en" href="https://copare.it/">
+    <link rel="alternate" hreflang="it" href="https://copare.it/it/">
+    <link rel="alternate" hreflang="fr" href="https://copare.it/fr/">
+    <link rel="alternate" hreflang="de" href="https://copare.it/de/">
+    <link rel="alternate" hreflang="es" href="https://copare.it/es/">
+    <link rel="alternate" hreflang="pt" href="https://copare.it/pt/">
+    <link rel="alternate" hreflang="nl" href="https://copare.it/nl/">
+    <link rel="alternate" hreflang="pl" href="https://copare.it/pl/">
+    <link rel="alternate" hreflang="ja" href="https://copare.it/ja/">
+    <link rel="alternate" hreflang="zh-Hans" href="https://copare.it/zh-hans/">
+    <link rel="alternate" hreflang="ko" href="https://copare.it/ko/">
+    <link rel="alternate" hreflang="x-default" href="https://copare.it/">
     <link rel="icon" href="/assets/app-icon.png" type="image/png">
-    <link rel="stylesheet" href="/styles.css?v=20261213-160">
+    <link rel="stylesheet" href="/styles.css?v=20261214-170">
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site-header">
-      <a class="brand" href="/" aria-label="CoPaRe home"><img src="/assets/app-icon.png" width="36" height="36" alt=""><span>CoPaRe</span></a>
-      <nav class="nav" aria-label="Primary navigation">
-        <a href="#features">Features</a><a href="#privacy">Privacy</a><a href="/support/">Support</a><a class="nav-download" href="#download">Get CoPaRe <span aria-hidden="true">↗</span></a>
+      <a class="brand" href="/" aria-label="CoPaRe · Home"><img src="/assets/app-icon.png" width="36" height="36" alt=""><span>CoPaRe</span></a>
+      <nav class="nav" aria-label="Main navigation">
+        <a href="/#features">New in 1.7</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+        <a class="nav-download" href="/#download">Download <span aria-hidden="true">↓</span></a>
       </nav>
+      <details class="languages">
+        <summary aria-label="Language · English">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
+          English <span aria-hidden="true"></span>
+        </summary>
+        <nav aria-label="Language">
+          <a lang="en" hreflang="en" href="/" aria-current="page">English</a>
+          <a lang="it" hreflang="it" href="/it/">Italiano</a>
+          <a lang="fr" hreflang="fr" href="/fr/">Français</a>
+          <a lang="de" hreflang="de" href="/de/">Deutsch</a>
+          <a lang="es" hreflang="es" href="/es/">Español</a>
+          <a lang="pt" hreflang="pt" href="/pt/">Português</a>
+          <a lang="nl" hreflang="nl" href="/nl/">Nederlands</a>
+          <a lang="pl" hreflang="pl" href="/pl/">Polski</a>
+          <a lang="ja" hreflang="ja" href="/ja/">日本語</a>
+          <a lang="zh-Hans" hreflang="zh-Hans" href="/zh-hans/">简体中文</a>
+          <a lang="ko" hreflang="ko" href="/ko/">한국어</a>
+        </nav>
+      </details>
     </header>
-
     <main id="main">
       <section class="hero section-shell">
         <div class="hero-content">
-          <a class="release-note" href="#features"><span class="status-dot" aria-hidden="true"></span>What’s new in CoPaRe 1.6.0 <span aria-hidden="true">↗</span></a>
-          <p class="eyebrow hero-eyebrow">The private clipboard manager for Mac</p>
+          <a class="release-note" href="#features"><span class="status-dot" aria-hidden="true"></span>What’s new in CoPaRe 1.7.0 <span aria-hidden="true">↗</span></a>
+          <p class="eyebrow hero-eyebrow">Private clipboard manager for Mac</p>
           <h1>A little memory.<br><span>On your terms.</span></h1>
           <p class="lead">Find what you copied. Save what you reuse. Let the rest go when you quit.</p>
-          <div class="actions"><a class="button primary" href="#download">Get CoPaRe for Mac <span aria-hidden="true">↓</span></a><a class="text-link" href="#workflow">Take a closer look <span aria-hidden="true">→</span></a></div>
+          <div class="actions">
+            <a class="button primary" href="#download">Get CoPaRe for Mac <span aria-hidden="true">↓</span></a>
+            <a class="text-link" href="#workflow">See how it works <span aria-hidden="true">→</span></a>
+          </div>
           <p class="requirements">macOS 26.2 or later <span aria-hidden="true">·</span> Apple silicon &amp; Intel</p>
         </div>
         <div class="hero-visual">
           <div class="visual-label"><span class="status-dot" aria-hidden="true"></span>At home on your Mac.</div>
-          <picture>
-            <source srcset="/assets/optimized/copare-ui-light-960.webp 960w, /assets/optimized/copare-ui-light-1440.webp 1440w" sizes="(max-width: 900px) 92vw, 56vw">
-            <img src="/assets/optimized/copare-ui-light-1440.webp" width="1440" height="994" fetchpriority="high" decoding="async" alt="CoPaRe’s native Mac window, showing example text, link, image, and file entries with content hidden until revealed.">
-          </picture>
-          <div class="shortcut-note"><span>Your recent copies, a shortcut away</span><span class="key-group" aria-label="Option Command V"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>V</kbd></span></div>
+          <a href="/assets/optimized/copare-1.7-history-2240.webp">
+            <img src="/assets/optimized/copare-1.7-history-1440.webp" srcset="/assets/optimized/copare-1.7-history-960.webp 960w, /assets/optimized/copare-1.7-history-1440.webp 1440w, /assets/optimized/copare-1.7-history-2240.webp 2240w" sizes="(max-width: 900px) 92vw, (max-width: 1350px) 50vw, 660px" width="2240" height="1504" fetchpriority="high" decoding="async" alt="CoPaRe window with example text, link, image and file entries. Content is hidden until you reveal it.">
+          </a>
+          <div class="shortcut-note"><span>Your recent copies, one shortcut away</span><span class="key-group" aria-label="⌥⌘V"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>V</kbd></span></div>
         </div>
       </section>
-
-      <div class="trust-strip section-shell" aria-label="Privacy at a glance"><span><span aria-hidden="true">✓</span> No account</span><span><span aria-hidden="true">✓</span> No analytics</span><span><span aria-hidden="true">✓</span> No cloud sync</span><a href="https://github.com/mane/CoPaRe">Source available on GitHub <span aria-hidden="true">↗</span></a></div>
-
+      <div class="trust-strip section-shell" role="group" aria-label="Privacy at a glance">
+        <span><span aria-hidden="true">✓</span> No account</span>
+        <span><span aria-hidden="true">✓</span> No analytics</span>
+        <span><span aria-hidden="true">✓</span> No cloud sync</span>
+        <a href="https://github.com/mane/CoPaRe">Source on GitHub <span aria-hidden="true">↗</span></a>
+      </div>
       <section class="workflow section-shell" id="workflow" aria-labelledby="workflow-title">
-        <div class="section-heading"><p class="eyebrow">Back to what you were doing</p><h2 id="workflow-title">Copy once.<br>Find it again.</h2><p>Copy text, links, images and files as usual. Save reusable text as a snippet, edit it and add tags. To copy words from a screenshot, reveal the image and choose Copy Text.</p></div>
+        <div class="section-heading">
+          <p class="eyebrow">Quick Copy</p>
+          <h2 id="workflow-title">Copy once.<br>Find it again.</h2>
+          <p>Copy text, links, images and files as usual. Save reusable text as a snippet and give it a title and tags. Reveal a screenshot and choose Copy Text to extract the words.</p>
+        </div>
         <ol class="steps">
-          <li><span class="step-number">01</span><div><h3>Copy something.</h3><p>CoPaRe keeps a session history on your Mac, with capture rules you control.</p></div><span class="step-key" aria-hidden="true">⌘ C</span></li>
-          <li><span class="step-number">02</span><div><h3>Find it again.</h3><p>Open Quick Copy with ⌥⌘V. Search previews, titles, tags, or the source app.</p></div><span class="step-key" aria-hidden="true">⌥ ⌘ V</span></li>
-          <li><span class="step-number">03</span><div><h3>Carry on.</h3><p>Choose with the arrow keys. Return copies the item and brings you back to your previous app, ready to paste.</p></div><span class="step-key" aria-hidden="true">↵</span></li>
+          <li><span class="step-number">01</span><div><h3>Copy something.</h3><p>CoPaRe keeps a history for this session. You choose which apps to exclude.</p></div><span class="step-key" aria-hidden="true">⌘ C</span></li>
+          <li><span class="step-number">02</span><div><h3>Find it again.</h3><p>Press ⌥⌘V to open Quick Copy. Search by preview, title, tag or source app.</p></div><span class="step-key" aria-hidden="true">⌥ ⌘ V</span></li>
+          <li><span class="step-number">03</span><div><h3>Carry on.</h3><p>Select with the arrow keys. Return copies the item and takes you back to your app. Paste with ⌘V.</p></div><span class="step-key" aria-hidden="true">↵</span></li>
         </ol>
       </section>
-
       <section class="features-section" id="features" aria-labelledby="features-title">
         <div class="section-shell">
-          <div class="section-heading feature-heading">
-            <div><p class="eyebrow">New in CoPaRe 1.6.0</p><h2 id="features-title">More control over <br>what you share.</h2></div>
-            <p>Keep copies on one Mac, check a search before it reaches your browser and take your snippets with you in an encrypted backup.</p>
+          <div class="feature-heading">
+            <div class="section-heading">
+              <p class="eyebrow">New in CoPaRe 1.7.0</p>
+              <h2 id="features-title">Two ways to open your backup.</h2>
+              <p>Forgot the password? If you saved a recovery key when you made the backup, you can still restore your snippets on another Mac.</p>
+              <a class="text-link" href="/support/#backups">Backup guide <span aria-hidden="true">→</span></a>
+            </div>
+            <a class="backup-image" href="/assets/optimized/copare-1.7-backup.webp"><img src="/assets/optimized/copare-1.7-backup.webp" width="1000" height="748" loading="lazy" alt="Create Encrypted Backup in CoPaRe 1.7 with separate options to generate a password and a recovery key."></a>
           </div>
           <div class="feature-grid">
             <article class="feature">
-              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M4 8h16v12H4zM9 12h6m-3 0v5m-2-2 2 2 2-2"/></svg></span>
-              <h3>Back up your snippets.</h3>
-              <p>Choose your own password or generate one on your Mac. CoPaRe encrypts the snippets you’ve loaded and checks the file after saving it.</p>
-              <span class="feature-detail">You can still restore backups from 1.5.</span>
+              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 13a6 6 0 1 0-3-3l-8 8v3h4v-3h3v-2z M16 7h1"/></svg></span>
+              <h3>A spare key for each backup</h3>
+              <p>Generate an optional recovery key on your Mac. Either the password or that key opens the file.</p>
+              <span class="feature-detail">Store both separately from the backup.</span>
             </article>
             <article class="feature">
-              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M9 10l2 2 4-4"/></svg></span>
-              <h3>Keep a copy on this Mac.</h3>
-              <p>In Strict mode, anything you copy from CoPaRe stays off Universal Clipboard. Other apps keep their own clipboard settings.</p>
-              <span class="feature-detail">Strict also skips copies with uncertain origins.</span>
+              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5z M8 12l3 3 5-6"/></svg></span>
+              <h3>A fresh encryption key</h3>
+              <p>Each backup uses a new AES-256-GCM key. Argon2id now uses 128 MiB of memory to make password guessing more costly.</p>
+              <span class="feature-detail">Choose a long, unique passphrase.</span>
             </article>
             <article class="feature">
-              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7.5 10h5"/></svg></span>
-              <h3>Review a web search.</h3>
-              <p>See the exact text that your browser will send to Google. Cancel if something private slipped in. Strict mode turns off Search Web entirely.</p>
-              <span class="feature-detail">Files, images and masked items are excluded.</span>
+              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M9 15h.1 M12 15h.1 M15 15h.1"/></svg></span>
+              <h3>Longer passwords</h3>
+              <p>CoPaRe can generate a password locally. It hides the password and recovery key when you switch apps.</p>
+              <span class="feature-detail">Generated secrets stay off the clipboard.</span>
             </article>
             <article class="feature">
-              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg></span>
-              <h3>Lock even when a save fails.</h3>
-              <p>If CoPaRe can’t save a pending edit, it still locks and pauses capture. A warning tells you when to unlock and save again before quitting.</p>
-              <span class="feature-detail">Requires unlock protection.</span>
+              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3z M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 8v2m0 4v2M3 9h2m-2 6h2"/></svg></span>
+              <h3>A safer vault upgrade</h3>
+              <p>CoPaRe reads the new encrypted vault back from disk before replacing the original. If that check fails, the original stays in place.</p>
+              <span class="feature-detail">Your clipboard history stays in memory.</span>
             </article>
             <article class="feature">
-              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6zM8 12l2.5 2.5L16 9"/></svg></span>
-              <h3>Filter the whole copy.</h3>
-              <p>A file can arrive with a text version of its path. If the sensitive content filter flags the file, CoPaRe skips the text too.</p>
-              <span class="feature-detail">An interrupted privacy scan also skips the copy.</span>
+              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7l4 4 7-8 M3 15l4 4 2-2 M11 15l4 4 7-8"/></svg></span>
+              <h3>Two update signatures</h3>
+              <p>Once you install 1.7 from GitHub, CoPaRe checks both Ed25519 and ML-DSA-87 signatures before unpacking future updates.</p>
+              <span class="feature-detail">Apple handles Mac App Store updates.</span>
             </article>
             <article class="feature">
-              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M14 4l6 6M14 4v6h6M8 14h8m-8 3h5"/></svg></span>
-              <h3>Confirm a readable export.</h3>
-              <p>CoPaRe asks before exporting snippets as plain JSON or turning off snippet storage. With unlock protection on, macOS also checks your identity.</p>
-              <span class="feature-detail">Choose an encrypted backup for transfers.</span>
+              <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 5v6h6 M3 11a9 9 0 1 1 2 7 M12 7v5l3 2"/></svg></span>
+              <h3>Bring older backups along</h3>
+              <p>Both editions of 1.7 open encrypted backups from 1.5 and 1.6 with their original password.</p>
+              <span class="feature-detail">New backups require CoPaRe 1.7 or later.</span>
             </article>
           </div>
-          <p class="release-footnote">The Mac App Store update depends on Apple’s review. <a href="https://github.com/mane/CoPaRe/releases/tag/v1.6.0">Read the 1.6.0 release notes <span aria-hidden="true">↗</span></a></p>
+          <p class="release-footnote">Apple installs and updates this edition. The available version depends on Apple’s review and your region. <a href="https://github.com/mane/CoPaRe/releases/tag/v1.7.0">Read the 1.7.0 release notes <span aria-hidden="true">↗</span></a></p>
         </div>
       </section>
-
       <section class="privacy-section" id="privacy" aria-labelledby="privacy-title">
         <div class="section-shell privacy-layout">
-          <div class="section-heading"><p class="eyebrow">Designed to remember less</p><h2 id="privacy-title">A useful history.<br>A clear boundary.</h2><p>You choose what becomes a lasting snippet. Everyday clipboard captures stay in the current session.</p><a class="text-link" href="/privacy/">Read the full privacy policy <span aria-hidden="true">→</span></a></div>
+          <div class="section-heading">
+            <p class="eyebrow">What stays on your Mac</p>
+            <h2 id="privacy-title">You choose what to keep.</h2>
+            <p>Pause capture, exclude apps, set retention limits or reveal content only when you need it.</p>
+            <a class="text-link" href="/privacy/">Privacy policy <span aria-hidden="true">→</span></a>
+          </div>
           <div class="privacy-rules">
-            <article><span class="privacy-label">What you copy</span><h3>Here for this session.</h3><p>Captured history stays in memory and is cleared when CoPaRe quits. Pinning a capture does not save it to disk.</p><span class="privacy-tag">Temporary by design</span></article>
-            <article><span class="privacy-label">What you explicitly save</span><h3>Ready to use again.</h3><p>Reusable snippets can be kept in an encrypted local vault when persistence is enabled. Backups are created only when you choose.</p><span class="privacy-tag">Saved on your terms</span></article>
+            <article><span class="privacy-label">What you copy</span><h3>Only for this session</h3><p>Captured history stays in memory and clears when you quit, even for pinned items.</p></article>
+            <article><span class="privacy-label">What you save</span><h3>Ready to use again</h3><p>Enable snippet storage to keep selected text in an encrypted local vault. You decide when to make a backup.</p></article>
           </div>
         </div>
-        <div class="section-shell privacy-bottom"><p>Pause capture. Exclude apps. Set retention. Reveal content only when you need to.</p><span>No account to create. No clipboard cloud.</span></div>
       </section>
-
       <section class="faq-section section-shell" aria-labelledby="faq-title">
-        <div class="section-heading"><p class="eyebrow">A few things to know</p><h2 id="faq-title">Clear from the start.</h2></div>
+        <div class="section-heading"><p class="eyebrow">Common questions</p><h2 id="faq-title">Before you start</h2></div>
         <div class="faq-list">
-          <details><summary>What happens when I quit CoPaRe?<span aria-hidden="true">+</span></summary><p>Captured clipboard history is cleared, including pinned captures. Snippets you explicitly save can remain in the encrypted local vault if persistence is enabled. To clear copies from CoPaRe on the macOS clipboard, enable timed clipboard clearing separately.</p></details>
-          <details><summary>Does CoPaRe upload my clipboard?<span aria-hidden="true">+</span></summary><p>Clipboard processing and image text recognition happen locally. There are no accounts, analytics, or cloud sync. If you confirm a query in Search Web or choose Open URL, your browser connects to that website. The direct build can check GitHub for updates. See the <a href="/privacy/">privacy policy</a> for details.</p></details>
-          <details><summary>How do I move snippets to another Mac?<span aria-hidden="true">+</span></summary><p>Load the snippets you want to move, then choose Create Encrypted Backup in Settings. Transfer the file and restore it with the same password. New backups need CoPaRe 1.6 or later. Both editions of 1.6 can open backups from 1.5. <a href="/support/#backups">Read the backup guide</a>.</p></details>
-          <details><summary>Does Quick Copy paste automatically?<span aria-hidden="true">+</span></summary><p>Return copies the selected item and restores focus to your previous app. Paste normally with ⌘V. CoPaRe does not inject keystrokes and does not require Accessibility permission.</p></details>
-          <details><summary>Which Macs are supported?<span aria-hidden="true">+</span></summary><p>CoPaRe requires macOS 26.2 or later and supports both Apple silicon and Intel Macs. Choose the Mac App Store version for updates through Apple, or the signed and notarized direct build for updates through CoPaRe.</p></details>
+          <details><summary>What happens when I quit CoPaRe?<span aria-hidden="true">+</span></summary><p>Captured history disappears. Saved snippets can remain in the encrypted vault. The system clipboard is separate. You can set a timer to clear copies made by CoPaRe.</p></details>
+          <details><summary>Does CoPaRe upload my clipboard?<span aria-hidden="true">+</span></summary><p>Clipboard processing and text recognition run on your Mac. Confirming a web search or opening a URL sends that request to your browser. The GitHub edition can check for updates online. <a href="/privacy/">Privacy policy</a></p></details>
+          <details><summary>Can I move snippets to another Mac?<span aria-hidden="true">+</span></summary><p>Yes. Back up your loaded snippets and open the file in CoPaRe 1.7 or later with its password or optional recovery key. <a href="/support/#backups">Backup guide</a></p></details>
+          <details><summary>Does Quick Copy paste automatically?<span aria-hidden="true">+</span></summary><p>Return copies the item and restores focus to your previous app. Paste with ⌘V. CoPaRe needs no Accessibility permission.</p></details>
+          <details><summary>Which Macs are supported?<span aria-hidden="true">+</span></summary><p>CoPaRe runs on Apple silicon and Intel Macs with macOS 26.2 or later.</p></details>
         </div>
       </section>
-
       <section class="download-section" id="download" aria-labelledby="download-title">
         <div class="section-shell">
-          <div class="download-heading"><img src="/assets/app-icon.png" width="72" height="72" alt="" loading="lazy"><h2 id="download-title">Get CoPaRe for Mac.</h2><p>Choose how you want to get updates.</p></div>
-          <p class="upgrade-note">Still using CoPaRe 1.5? <a href="/support/#backups">Keep a 1.5 backup before you upgrade</a> if you might switch back.</p>
-          <div class="download-options">
-            <article class="download-option"><div class="download-label"><span>Direct from the developer</span><span class="version-tag">1.6.0</span></div><h3>Download from GitHub.</h3><p>A signed, notarized app. Use the direct download to upgrade from 1.5.1. <a href="https://github.com/mane/CoPaRe/releases/tag/v1.6.0">View release notes and files</a>.</p><a class="button primary" href="https://github.com/mane/CoPaRe/releases/download/v1.6.0/CoPaRe-v1.6.0.dmg">Download 1.6.0 (.dmg) <span aria-hidden="true">↓</span></a></article>
-            <article class="download-option"><div class="download-label"><span>Distributed by Apple</span></div><h3>Get it on the App Store.</h3><p>A sandboxed app, installed and updated through the Mac App Store. New releases appear after Apple’s review.</p><a class="button secondary" href="https://apps.apple.com/it/app/copare/id6771382344?l=en-GB&amp;mt=12">Open Mac App Store <span aria-hidden="true">↗</span></a></article>
+          <div class="download-heading">
+            <img src="/assets/app-icon.png" width="72" height="72" alt="" loading="lazy">
+            <h2 id="download-title">Get CoPaRe for Mac.</h2>
+            <p>Choose where you want to get updates.</p>
           </div>
-          <p class="download-requirements">macOS 26.2 or later · Apple silicon &amp; Intel · <a href="/support/">Need a hand?</a></p>
+          <p class="upgrade-note">Before upgrading, keep a backup made with your current version and its password if you might switch back. <a href="/support/#backups">Backup guide</a></p>
+          <div class="download-options">
+            <article class="download-option">
+              <div class="download-label"><span>Direct from the developer</span><span class="version-tag">1.7.0</span></div>
+              <h3>Download from GitHub</h3>
+              <p>Signed and notarized. Update from CoPaRe or install the disk image. <a href="https://github.com/mane/CoPaRe/releases/tag/v1.7.0">Read the 1.7.0 release notes</a> · <a href="https://github.com/mane/CoPaRe/releases/download/v1.7.0/CoPaRe-v1.7.0.dmg.sha256">SHA-256 checksum</a></p>
+              <a class="button primary" href="https://github.com/mane/CoPaRe/releases/download/v1.7.0/CoPaRe-v1.7.0.dmg">Download 1.7.0 (.dmg) <span aria-hidden="true">↓</span></a>
+            </article>
+            <article class="download-option">
+              <div class="download-label"><span>Distributed by Apple</span></div>
+              <h3>Mac App Store</h3>
+              <p>Apple installs and updates this edition. The available version depends on Apple’s review and your region.</p>
+              <a class="button secondary" href="https://apps.apple.com/app/copare/id6771382344">Open Mac App Store <span aria-hidden="true">↗</span></a>
+            </article>
+          </div>
+          <p class="download-requirements">macOS 26.2 or later · Apple silicon &amp; Intel · <a href="/support/">Need help?</a></p>
         </div>
       </section>
     </main>
-    <footer class="site-footer section-shell"><div><a class="brand" href="/"><img src="/assets/app-icon.png" width="28" height="28" alt=""><span>CoPaRe</span></a><span class="copyright">Made by Eddy Boscolo · © 2026</span></div><nav class="footer-links" aria-label="Footer navigation"><a href="/privacy/">Privacy policy</a><a href="/support/">Support</a><a href="https://github.com/mane/CoPaRe">GitHub <span aria-hidden="true">↗</span></a></nav></footer>
+    <footer class="site-footer section-shell">
+      <div>
+        <a class="brand" href="/"><img src="/assets/app-icon.png" width="28" height="28" alt=""><span>CoPaRe</span></a>
+        <span class="copyright">Made by Eddy Boscolo · © 2026</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a href="/privacy/">Privacy policy</a>
+        <a href="/support/">Support</a>
+        <a href="https://github.com/mane/CoPaRe">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </footer>
   </body>
 </html>
