@@ -102,6 +102,14 @@ On 14 December 2026, the developer withdrew 1.6.0 (23) and updated the editable 
 
 At 13:13 Europe/Rome, Apple confirmed `1 Item Submitted`. The [new App Review submission](https://appstoreconnect.apple.com/apps/6771382344/distribution/reviewsubmissions/details/fdc3a9ae-0316-4a02-828b-445794c8b4e7) contained only macOS `1.7.0 (24)`. The submission and the version both showed `Waiting for Review`. Automatic release immediately to all users after approval was selected. At submission, the public version was still 1.5.1.
 
+### Screenshot refresh and resubmission
+
+On 14 December 2026, the developer withdrew the 13:13 submission to replace the three previous Mac screenshots. The [four English (U.S.) images](app-store/screenshots/en-US/mac/) show clipboard history, encrypted backup creation, privacy controls and Quick Copy in that order. The screenshots use the isolated 1.7.0 UI with sample data. Each file is an opaque 2880 × 1800 sRGB PNG.
+
+After reloading App Store Connect, the four filenames and their order matched the [listing](APP_STORE_METADATA_en-US.md). The selected build remained 24. Automatic release to all users on approval and the existing rating were preserved.
+
+At 15:40 Europe/Rome, Apple confirmed `1 Item Submitted`. The [replacement submission](https://appstoreconnect.apple.com/apps/6771382344/distribution/reviewsubmissions/details/ae02412e-6722-43d2-bdba-27daf5aec805) listed a single macOS version, `1.7.0 (24)`. Both the submission and its item showed `Waiting for Review` after a reload.
+
 ## 1.6.0 upload
 
 On 13 December 2026 the signed Mac App Store build passed archive and package checks. Xcode confirmed upload of 1.6.0 (23) and App Store Connect showed the build processing. The macOS version record retained the three screenshots and automatic release after approval. Its release notes, description and review instructions were updated. Processing completed, and build 23 was selected and saved in version 1.6.0.

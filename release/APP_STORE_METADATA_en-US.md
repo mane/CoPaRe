@@ -26,9 +26,10 @@ Free
 ## macOS App Version 1.7.0
 
 Screenshots:
-- release/app-store/screenshots/en-US/mac/01-private-clipboard-history.png
-- release/app-store/screenshots/en-US/mac/02-privacy-controls.png
-- release/app-store/screenshots/en-US/mac/03-guided-onboarding.png
+- release/app-store/screenshots/en-US/mac/01-clipboard-history.png
+- release/app-store/screenshots/en-US/mac/02-encrypted-backup.png
+- release/app-store/screenshots/en-US/mac/03-privacy-controls.png
+- release/app-store/screenshots/en-US/mac/04-quick-copy.png
 
 Promotional Text:
 Find recent copies with Quick Copy and save reusable snippets. Move encrypted backups between Macs with a password and an optional recovery key.
