@@ -1,4 +1,4 @@
-# CoPaRe 1.7.0 (24) local validation
+# CoPaRe 1.7.0 (24) release validation
 
 The following checks ran on 14 December 2026 on an Apple silicon Mac with Xcode 27.2. The minimum system remains macOS 26.2. The app tests used synthetic data and isolated identities. The Mac App Store export used the configured Apple signing identity.
 
@@ -18,9 +18,22 @@ The following checks ran on 14 December 2026 on an Apple silicon Mac with Xcode 
 
 See the [data inventory](CRYPTOGRAPHY.md) and [installer test commands](../scripts/update-signatures/README.md).
 
-## Scope and remaining release checks
+## Signed GitHub upgrades
 
-- The tests ran natively on arm64. Intel execution, a successful interactive macOS unlock with provisioned 1.7 identities and an actual signed upgrade on each channel remain unverified. Local data tests used isolated keys.
-- The installer integration test stops before installation. It excludes XPC launch, actual replacement and relaunch. The full ZIP rehearsal used an ad hoc signature. It did not use a Developer ID certificate or submit anything to Apple.
-- The GitHub [1.6.0 release](https://github.com/mane/CoPaRe/releases/tag/v1.6.0) offered a DMG and checksum during this check. The [signed feed on main](https://github.com/mane/CoPaRe/blob/main/release/appcast.xml) still advertised 1.5.1 (22). Test direct upgrades from both versions in a private environment, then test a higher build from the packaged 1.7 client. Earlier installers enforce their own signature policies.
-- A release operator must provision the independent production key, protect its backup and confirm the public key. Verify Developer ID export, nested signatures, notarization, Gatekeeper and the exact ZIP and feed before publication. The GitHub release and website are separate from the [Mac App Store submission](../release/APP_STORE_SUBMISSION.md).
+On 14 December 2026 Apple accepted the Developer ID disk image for notarization with no reported issues. Stapling and validation passed. Gatekeeper accepted the DMG, its mounted app and the app extracted from the update ZIP. Both architectures passed strict code signature checks. The installer service runs outside the host sandbox. The host retained the network and Sparkle service permissions.
+
+The signed feed contains one full ZIP, bundle identifier `io.copare.app`, version 1.7.0 and build 24. The historical Sparkle Ed25519 key authenticated the XML and ZIP. The ML-DSA-87 signature on the same ZIP also verified.
+
+| Starting version | Signed upgrade test |
+|---|---|
+| 1.2.1, 1.3.0 through 1.3.8, 1.4.0 through 1.4.2, 1.5.0 and 1.5.1 | All 15 ZIP releases passed direct upgrades to build 24 using Sparkle 2.9.0. |
+| 1.6.0 | The app from the published DMG passed a direct upgrade using Sparkle 2.11.0. |
+| Private 1.7.0 test copy with build number 23 | The patched installer verified both signatures and installed build 24. This lower-numbered fixture was never distributed. |
+
+The tests used the previously distributed Sparkle parsers, version-specific selection rules and installer code on disposable app copies. They covered automatic and interactive update selection, extraction, replacement and the installed application's signature, identity and version. Cancellation before replacement, altered XML and altered ZIPs each preserved the original copy for 1.3.0, 1.5.1, 1.6.0 and the private test build.
+
+## Scope of verification
+
+- The tests ran natively on arm64. Intel execution, interactive macOS unlock with provisioned 1.7 identities and an actual Mac App Store upgrade remain unverified. Local data tests used isolated keys.
+- The installer tests excluded the live scheduling timer, XPC launch and GUI relaunch. The [historical helper issue](../release/RELEASE_NOTES_v1.3.6.md) can prevent some old installations from starting an upgrade. Install the new DMG once if that happens.
+- The [Mac App Store submission](../release/APP_STORE_SUBMISSION.md) uses Apple's update channel.

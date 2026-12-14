@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is inspired by Keep a Changelog and this project follows Semantic Versioning.
 
-## [1.7.0] - Unreleased
+## [1.7.0] - 2026-12-14
 
 ### Security
 

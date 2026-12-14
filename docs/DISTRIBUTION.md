@@ -101,20 +101,13 @@ Helpers:
 ./scripts/version.sh tag
 ```
 
-Typical flow before cutting a new release:
-
-```bash
-./scripts/version.sh bump
-git commit -am "Bump release to vX.Y.Z"
-./scripts/version.sh tag
-git push origin main --tags
-```
+Tag the verified release commit after packaging. Follow the [publication order](#publishing-a-github-update) so a client never sees a feed pointing to an unpublished ZIP.
 
 ## GitHub updater checks for 1.7
 
 The GitHub target pins [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0). Repeat the update tests after changing the pinned version. The App Store project removes only Sparkle and preserves Clibsodium.
 
-Keep the existing Ed25519 key. The 1.5.1 feed lacks the channel bundle identifier required by 1.6. Generate the new signed feed with the 2.11 tools. Publish the exact matching ZIP first, then the verified feed with the channel identifier, before making the DMG available to users. Rehearse a 1.5.1 upgrade in a separate test environment. Confirm both the app signature and nested helper signatures on the signed build.
+Keep the existing Ed25519 key. The 1.5.1 feed lacks the channel bundle identifier required by 1.6. Generate the signed feed with the 2.11 tools. Confirm the application and nested helper signatures on the signed build. Check the Installer XPC service runs outside the host sandbox and the main application can contact both Sparkle services.
 
 Before invoking `release.sh`, configure `COPARE_MLDSA87_KEY_FILE` and `COPARE_MLDSA87_PUBLIC_KEY` following the [signing and test instructions](../scripts/update-signatures/README.md). Preserve independent backups of both signing keys. The release script builds the additional verification into Sparkle's Autoupdate helper in a temporary archive, embeds the public key and signs the ZIP before Sparkle signs it. It verifies both signatures, app identifier, build, marketing version, download URL, byte length and archived Info.plist.
 
@@ -144,13 +137,17 @@ Example:
 ```bash
 ./scripts/version.sh bump
 git commit -am "Bump release to vX.Y.Z"
-./scripts/version.sh tag
-git push origin main --tags
-
 ./scripts/release.sh \
   --sign-identity "Developer ID Application: NAME SURNAME (TEAMID)" \
   --notary-profile "copare-notary"
 ```
+
+### Publishing a GitHub update
+
+1. Verify the signed ZIP, XML, notarized DMG and checksum. Test upgrades from older clients using disposable copies. Keep the existing live feed in place while preparing the release.
+2. Commit the release files, including the signed XML. Push only the new version tag. Stage the ZIP, DMG, checksum and the identical signed `appcast.xml` as draft release assets. The release tag must match the ZIP URL in the feed.
+3. Publish the release as **Latest** with all assets present. Versions 1.3.0 and 1.3.1 fetch [the latest release attachment](https://github.com/mane/CoPaRe/releases/latest/download/appcast.xml). Fetch that attachment and its referenced ZIP over HTTPS and compare both byte for byte with the tested files.
+4. Fast-forward `main` to the verified commit. Other Sparkle clients use [the feed on main](https://raw.githubusercontent.com/mane/CoPaRe/main/release/appcast.xml). Confirm the public response matches the release attachment after cache refresh. Never edit or reformat the signed XML.
 
 One-time Sparkle setup before your first release:
 

@@ -12,9 +12,9 @@ It keeps captured clipboard history session-only, stores only explicitly saved t
 - Clear privacy posture: no telemetry, no analytics SDKs, no cloud sync by default
 - Production-ready distribution: signed, notarized manual-install build with Sparkle signed updates, plus a separate Mac App Store build flow
 
-## What's changing in 1.7.0
+## What's new in 1.7.0
 
-The 1.7.0 source includes stronger protection for saved snippets and portable backups. Check the version on your Mac before following these instructions. Availability on GitHub and the Mac App Store can differ.
+CoPaRe 1.7.0 strengthens protection for saved snippets and portable backups. Check the version on your Mac before following these instructions. Availability on GitHub and the Mac App Store can differ.
 
 - New encrypted backups use a fresh file key and double the memory used to derive a key from the password. You can generate a separate recovery key for each backup.
 - CoPaRe can restore backups from 1.5 and 1.6. **Keep a backup made by your current version before upgrading** if you might use that version again. Earlier versions cannot open 1.7 backups or a migrated local vault.
@@ -68,11 +68,13 @@ Step by step:
 3. Double-click the DMG to mount it.
 4. In the same DMG window, drag `CoPaRe.app` onto the bundled `Applications` shortcut.
 5. Open `Applications > CoPaRe`.
-6. If macOS blocks first launch:
-   - open `System Settings > Privacy & Security`
-   - click `Open Anyway` for CoPaRe, then confirm once.
+6. If macOS blocks first launch, check the download source and checksum before proceeding. Report a verification failure to [support](https://copare.it/support/).
 
-After install, CoPaRe can auto-check signed updates from the app menu (`CoPaRe > Check for Updates…`).
+### Updating an existing GitHub installation
+
+CoPaRe checks for updates automatically when **Check automatically** is enabled. Choose **Check for Updates…** from the CoPaRe menu to check now. **Download updates automatically** is a separate preference. You can update directly to 1.7.0 without installing intermediate releases.
+
+Versions 1.0 and 1.1 require a manual upgrade. The installer in [1.3.2, 1.3.4 and 1.3.5](release/RELEASE_NOTES_v1.3.6.md) can fail even after finding the update. If that happens, quit CoPaRe and install the new DMG once.
 
 The GitHub release is the manual-install build and includes Sparkle updates. The Mac App Store build is prepared separately without Sparkle.
 

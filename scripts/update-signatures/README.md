@@ -43,6 +43,8 @@ Record the printed **public key** in a separately protected release configuratio
 
 [release.sh](../release.sh) checks the selected key, builds the helper from the pinned Sparkle commit in a temporary directory, and inserts the verifier, public key and license before Developer ID export. It signs and rechecks the ZIP before replacing local release files. A direct Xcode archive omits these steps. Review the patch and update the explicit revision check whenever the Sparkle dependency changes.
 
+The 1.7.0 production ML-DSA-87 public key has SHA-256 `d636128af6b69514d77496d48b90f4345892cc28b8e2f7ed0f5f7814744fe21d` over the decoded public bytes. Compare it with the key in an authenticated copy of 1.7.0 before signing a later release. Keep the existing key for future updates.
+
 ## Reproducible tests
 
 The checks use temporary signing material and local files. Set `packages` to the resolved SwiftPM package directory. The installer test also needs Python 3 and Xcode.

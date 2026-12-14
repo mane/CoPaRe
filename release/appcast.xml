@@ -3,16 +3,17 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 --><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>CoPaRe</title>
+        <sparkle:bundleIdentifier>io.copare.app</sparkle:bundleIdentifier>
         <item>
-            <title>1.5.1</title>
-            <pubDate>Tue, 27 Oct 2026 10:24:55 +0100</pubDate>
-            <sparkle:version>22</sparkle:version>
-            <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
+            <title>1.7.0</title>
+            <pubDate>Mon, 14 Dec 2026 13:20:48 +0100</pubDate>
+            <sparkle:version>24</sparkle:version>
+            <sparkle:shortVersionString>1.7.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.2</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/mane/CoPaRe/releases/download/v1.5.1/CoPaRe-v1.5.1.zip" length="6121672" type="application/octet-stream" sparkle:edSignature="aQ9+yhzcm4OR9fgLasnkiiaC4Qh7gr4xfeaiejSjq1m3MH1IUNUoSUmV95d3PdgvJ+oj9IP/rdekO1mzdf+UBA=="></enclosure>
+            <enclosure url="https://github.com/mane/CoPaRe/releases/download/v1.7.0/CoPaRe-v1.7.0.zip" length="5921066" type="application/octet-stream" sparkle:edSignature="3YctIa3dgOeEzZ1lr6KKFYr/HEVq7vBaRiGLUFBIUDi933Lqk2Jsn0zM4NN+0yhTzYA6X0k2lCPlCBGis9ftCQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: KEmuMjjk2b1ZuK/mRKctHNvzvSjX5CAx6LxqzpthCAAiWqOSCtsoMwcwmcSqelm/RL9yxtju5yNSmbJlJFkuAw==
-length: 1033
+edSignature: c8NeMS2fynNNk5zpt/UldKbM0n1KC0h6FlPhkbUoUgAhTnT41jt5SvtUyOrHO0mm7+Qa969JB0G90sSa4zydCw==
+length: 1108
 -->
