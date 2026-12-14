@@ -74,7 +74,7 @@ Step by step:
 
 CoPaRe checks for updates automatically when **Check automatically** is enabled. Choose **Check for Updates…** from the CoPaRe menu to check now. **Download updates automatically** is a separate preference. You can update directly to 1.7.0 without installing intermediate releases.
 
-Versions 1.0 and 1.1 require a manual upgrade. The installer in [1.3.2, 1.3.4 and 1.3.5](release/RELEASE_NOTES_v1.3.6.md) can fail even after finding the update. If that happens, quit CoPaRe and install the new DMG once.
+Versions 1.0 and 1.1 require a manual upgrade. Versions 1.2.1 through 1.3.3 can find the update but have incorrect installer permissions. If the installer fails to connect, quit CoPaRe and install the [1.7.0 DMG](https://github.com/mane/CoPaRe/releases/download/v1.7.0/CoPaRe-v1.7.0.dmg) once. This also applies if you encounter the [previously reported issue in 1.3.4 or 1.3.5](release/RELEASE_NOTES_v1.3.6.md).
 
 The GitHub release is the manual-install build and includes Sparkle updates. The Mac App Store build is prepared separately without Sparkle.
 

@@ -12,4 +12,6 @@
 
 On macOS 26.2 or later, use **Check for Updates…** in the GitHub edition or wait for the next automatic check. Automatic downloads follow your settings. You can upgrade directly without installing intermediate versions.
 
-For a new installation, download **CoPaRe-v1.7.0.dmg** and drag CoPaRe to Applications. Use this method for 1.0 or 1.1, or if the updater in 1.3.2, 1.3.4 or 1.3.5 fails. Quit CoPaRe before replacing an existing copy. Mac App Store users receive updates through Apple.
+For a new installation, download [CoPaRe-v1.7.0.dmg](https://github.com/mane/CoPaRe/releases/download/v1.7.0/CoPaRe-v1.7.0.dmg) and drag CoPaRe to Applications. Mac App Store users receive updates through Apple.
+
+**Older installations:** Versions 1.0 and 1.1 require the DMG. Versions 1.2.1 through 1.3.3 can find the update but may fail to connect to the installer because of permissions in the old app. If that happens, or if the updater in 1.3.4 or 1.3.5 fails, quit CoPaRe and install the DMG once. The replacement includes the corrected installer.

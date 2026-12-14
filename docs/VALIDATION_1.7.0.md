@@ -32,6 +32,14 @@ The signed feed contains one full ZIP, bundle identifier `io.copare.app`, versio
 
 The tests used the previously distributed Sparkle parsers, version-specific selection rules and installer code on disposable app copies. They covered automatic and interactive update selection, extraction, replacement and the installed application's signature, identity and version. Cancellation before replacement, altered XML and altered ZIPs each preserved the original copy for 1.3.0, 1.5.1, 1.6.0 and the private test build.
 
+## Public download checks
+
+After publication, all four [release attachments](https://github.com/mane/CoPaRe/releases/tag/v1.7.0) matched their signed or checksummed local counterparts byte for byte. The two public feed URLs returned identical XML. Versions 1.3.0 and 1.3.1 use the latest release attachment. The other tested clients use the raw XML on `main`.
+
+In an isolated preferences domain, the Sparkle framework from each of the 16 earlier releases ran its background check over HTTPS against its original URL. All selected 1.7.0 (24). The 1.7.0 client correctly reported no new update. The isolated installation tests also passed when repeated with the public downloads.
+
+The original DMGs matched the expected checksums and signed application code hashes. Versions 1.2.1 through 1.3.3 shipped with unresolved service names and sandboxed installer helpers. A successful check can still be followed by a connection failure in those installations. The new feed cannot change permissions in a running older app. Use the [manual upgrade instructions](../README.md#updating-an-existing-github-installation) if affected.
+
 ## Scope of verification
 
 - The tests ran natively on arm64. Intel execution, interactive macOS unlock with provisioned 1.7 identities and an actual Mac App Store upgrade remain unverified. Local data tests used isolated keys.
