@@ -94,6 +94,10 @@ The local export at `build/app-store/export/CoPaRe.pkg` has SHA-256 `29f420cdbb0
 
 On 14 December 2026 at 13:03 Europe/Rome, Xcode reported `Upload succeeded` and `EXPORT SUCCEEDED` for the archive above. Apple began processing the package. Check [TestFlight](https://appstoreconnect.apple.com/apps/6771382344/testflight) and the [App Review page](https://appstoreconnect.apple.com/apps/6771382344/distribution/reviewsubmissions) for processing and review status.
 
+Processing completed on 14 December. App Store Connect showed 174 available countries or regions, including Italy. France was marked `Not Available`. The questionnaire for [build 24](https://appstoreconnect.apple.com/teams/4968e6f7-69d7-4ab2-91e6-d319f20a2840/apps/6771382344/testflight/macos/56a61e24-9a2e-4852-906b-b02c62aecf8c) recorded standard algorithms in addition to those provided by Apple and no planned distribution in France. TestFlight changed from `Missing Compliance` to `Ready to Submit`.
+
+At that point, the macOS version page showed `1.5.1 Ready for Distribution` and `1.6.0 Waiting for Review`. Build 24 still requires a macOS version record and App Review submission. [Removing a submission](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/remove-a-submission-from-review/) restarts the review process.
+
 ## 1.6.0 upload
 
 On 13 December 2026 the signed Mac App Store build passed archive and package checks. Xcode confirmed upload of 1.6.0 (23) and App Store Connect showed the build processing. The macOS version record retained the three screenshots and automatic release after approval. Its release notes, description and review instructions were updated. Processing completed, and build 23 was selected and saved in version 1.6.0.
