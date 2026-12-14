@@ -96,7 +96,11 @@ On 14 December 2026 at 13:03 Europe/Rome, Xcode reported `Upload succeeded` and 
 
 Processing completed on 14 December. App Store Connect showed 174 available countries or regions, including Italy. France was marked `Not Available`. The questionnaire for [build 24](https://appstoreconnect.apple.com/teams/4968e6f7-69d7-4ab2-91e6-d319f20a2840/apps/6771382344/testflight/macos/56a61e24-9a2e-4852-906b-b02c62aecf8c) recorded standard algorithms in addition to those provided by Apple and no planned distribution in France. TestFlight changed from `Missing Compliance` to `Ready to Submit`.
 
-At that point, the macOS version page showed `1.5.1 Ready for Distribution` and `1.6.0 Waiting for Review`. Build 24 still requires a macOS version record and App Review submission. [Removing a submission](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/remove-a-submission-from-review/) restarts the review process.
+## Submission result for 1.7.0
+
+On 14 December 2026, the developer withdrew 1.6.0 (23) and updated the editable macOS version record to 1.7.0 (24). App Store Connect retained all three screenshots and the existing rating. The saved English description, promotional text, keywords, release notes and review instructions matched the prepared listing after a reload.
+
+At 13:13 Europe/Rome, Apple confirmed `1 Item Submitted`. The [new App Review submission](https://appstoreconnect.apple.com/apps/6771382344/distribution/reviewsubmissions/details/fdc3a9ae-0316-4a02-828b-445794c8b4e7) contained only macOS `1.7.0 (24)`. The submission and the version both showed `Waiting for Review`. Automatic release immediately to all users after approval was selected. At submission, the public version was still 1.5.1.
 
 ## 1.6.0 upload
 
@@ -110,7 +114,7 @@ On 14 December 2026, France was removed from CoPaRe’s Mac App Store availabili
 
 For build `1.6.0 (23)`, the saved answers identified standard algorithms in addition to those provided by Apple and no planned distribution on the French App Store. After reloading the version, **Missing Compliance** had cleared. Recheck [Apple’s encryption requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/) before adding France back or changing the encryption implementation.
 
-Apple confirmed `1 Item Submitted`. The [App Review submission](https://appstoreconnect.apple.com/apps/6771382344/distribution/reviewsubmissions/details/3fcbe990-fac3-41f1-b726-9ac5b55dfa4a) listed macOS `1.6.0 (23)` as its only item. Both the submission and the build showed `Waiting for Review`. Automatic release to all users immediately after approval remained selected. Approval and public release are pending.
+The [original submission](https://appstoreconnect.apple.com/apps/6771382344/distribution/reviewsubmissions/details/3fcbe990-fac3-41f1-b726-9ac5b55dfa4a) contained only macOS `1.6.0 (23)`. It was withdrawn while waiting for review on 14 December 2026. App Store Connect marked the submission `Removed` and the version `Developer Rejected`. The Mac App Store skipped 1.6.0 in favor of 1.7.0.
 
 ## Previous Release Verification
 
