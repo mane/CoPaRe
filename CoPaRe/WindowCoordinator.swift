@@ -11,14 +11,10 @@ extension Notification.Name {
 @MainActor
 final class WindowCoordinator: NSObject, ObservableObject, NSWindowDelegate {
     private let mainWindowTitle = "CoPaRe"
-    private var openMainWindowAction: (() -> Void)?
+    @Published private(set) var mainWindowRequest: UUID?
     private weak var manager: ClipboardManager?
     private var quickPanel: QuickClipboardPanel?
     private var previousApplication: NSRunningApplication?
-
-    func setOpenMainWindowAction(_ action: @escaping () -> Void) {
-        openMainWindowAction = action
-    }
 
     func configureQuickPanel(manager: ClipboardManager) {
         self.manager = manager
@@ -61,12 +57,14 @@ final class WindowCoordinator: NSObject, ObservableObject, NSWindowDelegate {
 
     func openMainWindow(focusSearch: Bool) {
         dismissQuickPanel(restorePreviousApplication: false)
+        if NSApp.isHidden { NSApp.unhide(nil) }
         NSApp.activate(ignoringOtherApps: true)
 
         if let mainWindow = NSApp.windows.first(where: isMainWindow) {
+            if mainWindow.isMiniaturized { mainWindow.deminiaturize(nil) }
             mainWindow.makeKeyAndOrderFront(nil)
-        } else if let openMainWindowAction {
-            openMainWindowAction()
+        } else {
+            mainWindowRequest = UUID()
         }
 
         if focusSearch {
@@ -130,6 +128,7 @@ final class WindowCoordinator: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private func isMainWindow(_ window: NSWindow) -> Bool {
+        guard !(window is NSPanel), window.isVisible || window.isMiniaturized else { return false }
         if let identifier = window.identifier?.rawValue, identifier == "main" {
             return true
         }

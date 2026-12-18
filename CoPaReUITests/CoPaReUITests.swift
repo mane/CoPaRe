@@ -31,24 +31,33 @@ final class CoPaReUITests: XCTestCase {
     }
 
     @MainActor
+    func testStatusMenuOpensEmptyHistoryBeforeFirstWindow() {
+        let app = launchIsolatedApplication(menuOnly: true)
+        selectEmptyHistoryMenuItem("Open CoPaRe", in: app)
+        assertEmptyMainWindow(in: app)
+    }
+
+    @MainActor
+    func testQuickCopyOpensEmptyHistoryBeforeFirstWindow() {
+        let app = launchIsolatedApplication(menuOnly: true)
+        selectEmptyHistoryMenuItem("Quick Copy…", in: app)
+        let search = app.searchFields["QuickClipboardSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        app.buttons["Open CoPaRe"].click()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        assertEmptyMainWindow(in: app)
+        app.typeText("test")
+        XCTAssertEqual(app.textFields["historySearch"].value as? String, "test")
+    }
+
+    @MainActor
     func testStatusMenuCanReopenTheMainWindow() throws {
         let app = launchIsolatedApplication()
-        let statusItem = app.descendants(matching: .any)["CoPaReStatusItem"]
-        XCTAssertTrue(statusItem.waitForExistence(timeout: 5))
-        statusItem.click()
-        let menu = statusItem.menus.firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        app.typeKey(.escape, modifierFlags: [])
-
-        app.activate()
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(app.windows["CoPaRe"].waitForNonExistence(timeout: 5))
         XCTAssertNotEqual(app.state, .notRunning)
-        XCTAssertTrue(statusItem.waitForExistence(timeout: 5))
-        statusItem.click()
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        menu.menuItems["Open CoPaRe"].click()
-        XCTAssertTrue(app.windows["CoPaRe"].waitForExistence(timeout: 5))
+        selectEmptyHistoryMenuItem("Open CoPaRe", in: app)
+        assertEmptyMainWindow(in: app)
     }
 
     @MainActor
@@ -181,15 +190,43 @@ final class CoPaReUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchIsolatedApplication() -> XCUIApplication {
+    private func launchIsolatedApplication(menuOnly: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["COPARE_UI_TESTS"] = "1"
+        if menuOnly { app.launchEnvironment["COPARE_TEST_MENU_ONLY"] = "1" }
         app.launch()
+        if menuOnly {
+            XCTAssertFalse(app.windows["CoPaRe"].exists)
+            return app
+        }
         XCTAssertTrue(app.windows["CoPaRe"].waitForExistence(timeout: 5))
         // The menu-bar app can finish launching behind the previous window.
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         return app
+    }
+
+    @MainActor
+    private func selectEmptyHistoryMenuItem(_ title: String, in app: XCUIApplication) {
+        let statusItem = app.descendants(matching: .any)["CoPaReStatusItem"]
+        XCTAssertTrue(statusItem.waitForExistence(timeout: 5))
+        statusItem.click()
+        let menu = statusItem.menus.firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(menu.menuItems["No clipboard history yet"].exists)
+        let item = menu.menuItems[title]
+        XCTAssertTrue(item.isEnabled)
+        // The status menu is already open. Avoid triggering a second menu traversal.
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    }
+
+    @MainActor
+    private func assertEmptyMainWindow(in app: XCUIApplication) {
+        let main = app.windows["CoPaRe"]
+        XCTAssertTrue(main.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        XCTAssertTrue(main.staticTexts["No clipboard items"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["newSnippet"].isHittable)
     }
 
     @MainActor

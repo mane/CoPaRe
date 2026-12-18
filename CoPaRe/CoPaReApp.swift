@@ -40,6 +40,7 @@ private struct CoPaReUnitTestHost: App {
 
 struct CoPaReApp: App {
     @NSApplicationDelegateAdaptor(CoPaReApplicationDelegate.self) private var appDelegate
+    @Environment(\.openWindow) private var openWindow
     @StateObject private var settings: SettingsStore
     @StateObject private var manager: ClipboardManager
     @StateObject private var updates: AppUpdateChecker
@@ -135,17 +136,27 @@ struct CoPaReApp: App {
 
     var body: some Scene {
         Window("CoPaRe", id: "main") {
-            MainWindowContainerView()
+            ContentView()
                 .environmentObject(settings)
                 .environmentObject(manager)
                 .environmentObject(updates)
-                .environmentObject(windowCoordinator)
                 .defaultAppStorage(appDefaults)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     cleanupTestEnvironment?()
                 }
         }
         .defaultSize(width: 1_120, height: 740)
+        // A menu-only launch has no ContentView yet. The scene can open its
+        // first window as well as recreate it after the last window closes.
+        .onChange(of: windowCoordinator.mainWindowRequest, initial: true) {
+            guard windowCoordinator.mainWindowRequest != nil else { return }
+            openWindow(id: "main")
+        }
+#if DEBUG && APP_STORE
+        // Exercise menu-only launch before any main-window view has appeared.
+        .defaultLaunchBehavior(cleanupTestEnvironment != nil &&
+            ProcessInfo.processInfo.environment["COPARE_TEST_MENU_ONLY"] == "1" ? .suppressed : .automatic)
+#endif
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Quick Copy…") {
