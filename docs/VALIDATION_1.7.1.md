@@ -25,3 +25,9 @@ These tests exercised update selection and installation separately from the sche
 | CoPaRe-v1.7.1.dmg | `2dc3c34d4029364032fe1831b57a24ba95d29fbcaafe03fc3d6d62a176fc394c` |
 | CoPaRe-v1.7.1.zip | `7dbab8d941b286686a34b63f42c1b37ff3871cc90f8247470408b6cfac8f8a31` |
 | appcast.xml | `308ff1f2474ac5ce99604756d543751cb16cf9d31d6c9b4b7a0c8ac0d18d271d` |
+
+## Production checks on 18 December 2026
+
+All four [public release attachments](https://github.com/mane/CoPaRe/releases/tag/v1.7.1) matched the local files byte for byte. The latest release feed and the raw feed on `main` were identical. In isolated preference domains, the Sparkle framework from each of the 17 prior releases listed above ran its background check over HTTPS using its original URL. All selected 1.7.1 (25). Version 1.7.1 reported no newer update.
+
+The [website](https://copare.it/) passed checks for 33 pages in 11 languages and 1,243 internal references. All 51 public URLs checked returned HTTP 200 and matched the generated files byte for byte.

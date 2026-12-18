@@ -88,6 +88,12 @@ The build uses standard algorithms in addition to those provided by Apple. The s
 
 On 18 December 2026, Xcode 27.3 archived and exported CoPaRe 1.7.1 (25). The Apple Distribution app and signed Mac installer passed verification. The local package SHA-256 was `fc9e3a1d2d658df565f3abaad7206d95f456e133ab5142446e6dfe46bc439f0a`. Xcode uploaded the same archive with automatic build numbering disabled. App Store Connect showed 174 available territories and France excluded. The four English screenshots, immediate automatic release after approval and existing rating were retained.
 
+## Submission result for 1.7.1
+
+On 18 December 2026, App Store Connect accepted the encryption questionnaire for build 25. The app uses standard algorithms in addition to those provided by Apple and remains unavailable in France. The English release notes and review instructions were verified after saving.
+
+Apple confirmed one item submitted. The [App Review submission](https://appstoreconnect.apple.com/apps/6771382344/distribution/reviewsubmissions/details/abfe5f38-476a-41af-b697-70496c54707b) and its single macOS version 1.7.1 (25) both showed `Waiting for Review` at submission. Apple will release it automatically to all eligible users once approved.
+
 ## 1.7.0 build verification
 
 On 14 December 2026, Xcode 27.2 archived and exported CoPaRe `1.7.0 (24)` from the source at `42a8a95`. The app uses the Apple Distribution identity for team `6246LWZM9N`. Both architectures passed strict signature verification. The installer signature and embedded profile were checked. The application identifier and sandbox permissions match 1.6.0 (23).
