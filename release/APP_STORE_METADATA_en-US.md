@@ -23,7 +23,7 @@ No objectionable content supplied by the developer, gambling, unrestricted embed
 Pricing:
 Free
 
-## macOS App Version 1.7.0
+## macOS App Version 1.7.1
 
 Screenshots:
 - release/app-store/screenshots/en-US/mac/01-clipboard-history.png
@@ -76,15 +76,11 @@ Marketing URL:
 https://copare.it/
 
 Version:
-1.7.0
+1.7.1
 
 What's New
 
-- You can now create a separate recovery key for each encrypted backup. If you forget the password, that key can open the file. Store it separately from the backup.
-- Each backup uses a fresh encryption key. CoPaRe can generate a longer password and hides it when you switch apps.
-- CoPaRe checks saved snippets as it upgrades the local vault. Your clipboard history stays in the current session.
-
-CoPaRe 1.7 restores backups from 1.5 and 1.6. New backups and upgraded vaults require 1.7 or later. If you might return to an earlier version, create a backup with that version before updating and keep its password.
+Open CoPaRe now brings up the main window from the menu bar or Quick Copy even when your clipboard history is empty. You can create a snippet without copying anything first.
 
 Copyright:
 © 2026 EDDY BOSCOLO
@@ -98,18 +94,11 @@ Demo account:
 Not applicable
 
 Review notes:
-CoPaRe is a sandboxed macOS menu bar clipboard utility. No account, subscription, server or Accessibility permission is required. The Mac App Store delivers updates. Clipboard history is cleared on quit. Only explicitly saved snippets and pending snippet changes can persist in local encrypted storage.
+CoPaRe is a sandboxed macOS menu bar clipboard utility. No account, subscription, server or Accessibility permission is required. The Mac App Store delivers updates.
 
-Version 1.7.0 (24) adds optional recovery keys for encrypted backups. Each key works only with its own backup. Either the password or that key can open the file. A recovery key cannot unlock the app or the local vault. CoPaRe does not send credentials to a server, save them in Keychain or copy them to the clipboard.
+Version 1.7.1 (25) fixes a window-opening issue. To verify it, launch the app with an empty history, complete onboarding if shown and close the main window with Command-W. Click the CoPaRe menu bar icon and choose Open CoPaRe. The main window should appear with an empty history and the New Snippet button available. Close the window again, choose Quick Copy from the menu bar, then click Open CoPaRe in the panel. You can type in the search field immediately.
 
-Suggested review steps
-
-1. Complete onboarding. In the main window, click New Snippet and save sample text. Use a test profile and sample data only. Backups include all loaded snippets.
-2. Open Settings (Command-Comma). Under Snippets, click Create Encrypted Backup… and choose Generate and Show Password. Record the password, including all hyphens.
-3. Click Generate and Show Recovery Key. The password becomes hidden. Store the recovery key separately. Save Backup… stays disabled until you check both acknowledgments. Click Save Backup… and choose a new file. Wait for the verification message.
-4. Click Restore Encrypted Backup… and select Recovery Key. Enter the key before clicking Choose Backup… and selecting the file. If the sample snippet is still loaded, CoPaRe skips the duplicate and reports no new snippets. On a clean profile the snippet is restored.
-5. Repeat with Password and the recorded password. An incorrect password or recovery key leaves existing snippets unchanged. Backups from 1.5 and 1.6 open with their original passwords. Files created with 1.7 require version 1.7 or later.
-6. To test a password-only backup, click Create Encrypted Backup…, enter and repeat a passphrase of at least 12 characters, and click Save Backup… without generating a recovery key.
+Clipboard history stays on the Mac and is cleared on quit. The encryption, backup formats and privacy practices are unchanged from 1.7.0. Only explicitly saved snippets and pending snippet changes can persist in encrypted local storage.
 
 Contact first name:
 Eddy
@@ -169,9 +158,9 @@ Bundle ID:
 io.copare.app
 
 Version:
-1.7.0
+1.7.1
 
 Build:
-24
+25
 
 Build the package with scripts/app-store-build.sh before submission.

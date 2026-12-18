@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 The format is inspired by Keep a Changelog and this project follows Semantic Versioning.
 
+## [1.7.1] - 2026-12-18
+
+### Fixed
+
+- **Open CoPaRe** now opens the main window from the menu bar or Quick Copy even with an empty history and no previous window.
+- Opening CoPaRe restores a minimized window and brings a hidden app back to the foreground.
+
 ## [1.7.0] - 2026-12-14
 
 ### Security

@@ -12,7 +12,11 @@ It keeps captured clipboard history session-only, stores only explicitly saved t
 - Clear privacy posture: no telemetry, no analytics SDKs, no cloud sync by default
 - Production-ready distribution: signed, notarized manual-install build with Sparkle signed updates, plus a separate Mac App Store build flow
 
-## What's new in 1.7.0
+## What's new in 1.7.1
+
+**Open CoPaRe** now opens the main window even if the app started in the menu bar with an empty clipboard history. You can also open it from Quick Copy and start typing in the search field. There is no need to copy anything first.
+
+### Protection introduced in 1.7.0
 
 CoPaRe 1.7.0 strengthens protection for saved snippets and portable backups. Check the version on your Mac before following these instructions. Availability on GitHub and the Mac App Store can differ.
 
@@ -72,9 +76,9 @@ Step by step:
 
 ### Updating an existing GitHub installation
 
-CoPaRe checks for updates automatically when **Check automatically** is enabled. Choose **Check for Updates…** from the CoPaRe menu to check now. **Download updates automatically** is a separate preference. You can update directly to 1.7.0 without installing intermediate releases.
+CoPaRe checks for updates automatically when **Check automatically** is enabled. Choose **Check for Updates…** from the CoPaRe menu to check now. **Download updates automatically** is a separate preference. You can update directly to 1.7.1 without installing intermediate releases.
 
-Versions 1.0 and 1.1 require a manual upgrade. Versions 1.2.1 through 1.3.3 can find the update but have incorrect installer permissions. If the installer fails to connect, quit CoPaRe and install the [1.7.0 DMG](https://github.com/mane/CoPaRe/releases/download/v1.7.0/CoPaRe-v1.7.0.dmg) once. This also applies if you encounter the [previously reported issue in 1.3.4 or 1.3.5](release/RELEASE_NOTES_v1.3.6.md).
+Versions 1.0 and 1.1 require a manual upgrade. Versions 1.2.1 through 1.3.3 can find the update but have incorrect installer permissions. If the installer fails to connect, quit CoPaRe and install the [1.7.1 DMG](https://github.com/mane/CoPaRe/releases/download/v1.7.1/CoPaRe-v1.7.1.dmg) once. This also applies if you encounter the [previously reported issue in 1.3.4 or 1.3.5](release/RELEASE_NOTES_v1.3.6.md).
 
 The GitHub release is the manual-install build and includes Sparkle updates. The Mac App Store build is prepared separately without Sparkle.
 
@@ -103,7 +107,7 @@ Hosted unit tests use an inert app host and isolated fixtures with private paste
 
 ## Core features
 
-This list describes the 1.7.0 source tree.
+This list describes the 1.7.1 source tree.
 
 - Clipboard history for text, URLs, images, files, and folders
 - First-launch guided "How to" onboarding with key actions and security overview

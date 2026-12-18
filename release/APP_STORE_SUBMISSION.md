@@ -3,8 +3,8 @@
 ## Current Target
 
 - App: CoPaRe
-- Version: 1.7.0
-- Build: 24
+- Version: 1.7.1
+- Build: 25
 - Bundle ID: io.copare.app
 - Apple ID: 6771382344
 - Team ID: 6246LWZM9N
@@ -57,7 +57,7 @@ The upload only delivers a build. Wait for processing, select the build in the m
 
 ## What's New
 
-Use the [English release notes](RELEASE_NOTES_v1.7.0.md) for the Mac App Store. The [listing and review instructions](APP_STORE_METADATA_en-US.md) cover the optional recovery key and the password-only flow. The [validation record](../docs/VALIDATION_1.7.0.md) tracks compatibility with earlier releases.
+Use the [English release notes](RELEASE_NOTES_v1.7.1.md) for the Mac App Store. The [listing and review instructions](APP_STORE_METADATA_en-US.md) cover both ways to open the main window with an empty history. The [validation record](../docs/VALIDATION_1.7.1.md) covers the menu and Quick Copy tests.
 
 ## App Privacy And Encryption
 
@@ -76,13 +76,17 @@ The build uses standard algorithms in addition to those provided by Apple. The s
 ## App Store Connect Release Steps
 
 1. Open the CoPaRe record for Apple ID `6771382344` and confirm bundle ID `io.copare.app`.
-2. Once the current version is [ready for distribution](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/), create macOS version `1.7.0` and apply the English metadata, What's New, and detailed review notes from `APP_STORE_METADATA_en-US.md`.
-3. Keep France excluded from App Store availability for 1.7.0. Preserve the remaining territories, review contact details, price, category, and age-rating information.
+2. Once the current version is [ready for distribution](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/), create macOS version `1.7.1` and apply the English metadata, What's New, and detailed review notes from `APP_STORE_METADATA_en-US.md`.
+3. Keep France excluded from App Store availability for 1.7.1. Preserve the remaining territories, review contact details, price, category, and age-rating information.
 4. Verify existing macOS screenshots remain accurate for the submitted interface and add current screenshots when needed.
-5. Check the upload in TestFlight and wait until `1.7.0 (24)` finishes processing. Select that exact build for the new version.
+5. Check the upload in TestFlight and wait until `1.7.1 (25)` finishes processing. Select that exact build for the new version.
 6. Confirm App Privacy and encryption declarations match the implementation described above. Check any outstanding agreement or questionnaire requirements presented by Apple.
 7. Keep automatic release after approval selected. Add the version for review and complete the review submission.
 8. Record the resulting App Review status. A successful upload or submission is not yet a public App Store release; distribution starts after Apple approves and releases the version.
+
+## 1.7.1 build verification and upload
+
+On 18 December 2026, Xcode 27.3 archived and exported CoPaRe 1.7.1 (25). The Apple Distribution app and signed Mac installer passed verification. The local package SHA-256 was `fc9e3a1d2d658df565f3abaad7206d95f456e133ab5142446e6dfe46bc439f0a`. Xcode uploaded the same archive with automatic build numbering disabled. App Store Connect showed 174 available territories and France excluded. The four English screenshots, immediate automatic release after approval and existing rating were retained.
 
 ## 1.7.0 build verification
 
