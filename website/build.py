@@ -9,7 +9,7 @@ SOURCE = Path(__file__).resolve().parent
 SITE = SOURCE.parent / 'site'
 ORIGIN = 'https://copare.it'
 GITHUB = 'https://github.com/mane/CoPaRe'
-VERSION = '1.7.0'
+VERSION = '1.7.1'
 STORE = 'https://apps.apple.com/app/copare/id6771382344'
 LANGUAGES = {
     'en': ('English', 'en_US'), 'it': ('Italiano', 'it_IT'),
@@ -30,7 +30,7 @@ ICONS = {
 }
 FAQ = {
     'home': ('faq', 'quit net move paste mac'),
-    'help': ('help', 'old quick missing pin restart json fail strict ocr lock clear store'),
+    'help': ('help', 'open old quick missing pin restart json fail strict ocr lock clear store'),
 }
 
 
